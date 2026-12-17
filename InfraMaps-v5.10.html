@@ -2,6 +2,7 @@
 <!--
   InfraMaps — Registro de alterações
   v5.10 | 17/12/2026 | Correção da camada Lotes Registrados: migração para o serviço específico CADASTRO_TERRITORIAL (camada 10), com identificação de feições atualizada.
+  v5.10 | 17/12/2026 | Inversão da posição dos botões Importar e Limpar dados na barra superior.
 -->
 <html lang="pt-BR">
 <head>
@@ -58,11 +59,11 @@
                     <button id="btnTiposAtivos" class="px-4 py-2 bg-purple-500 hover:bg-purple-600 rounded-lg text-sm font-semibold">⚙️ Tipos</button>
                     <button id="btnContratos" class="px-4 py-2 bg-purple-500 hover:bg-purple-600 rounded-lg text-sm font-semibold">⚙️ Contratos</button>
 		    <button class="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 rounded-lg text-sm font-semibold" onclick="exportarDados()">📤 Exportar</button>
-                    <button class="px-4 py-2 bg-red-500 hover:bg-red-600 rounded-lg text-sm font-semibold" onclick="abrirModalLimpeza()">🧹 Limpar dados</button>
-		    <button onclick="document.getElementById('inputImportar').click()"
+                    <button onclick="document.getElementById('inputImportar').click()"
                             class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">
                         📥 Importar
                     </button>
+                    <button class="px-4 py-2 bg-red-500 hover:bg-red-600 rounded-lg text-sm font-semibold" onclick="abrirModalLimpeza()">🧹 Limpar dados</button>
                     
                     <input type="file" id="inputImportar" accept=".json" class="hidden" onchange="importarDados(event)">
                     <div id="statusIndicador" class="flex items-center gap-2 text-sm px-3 py-1 bg-blue-500 rounded-full">
