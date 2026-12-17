@@ -1,14 +1,13 @@
 <!DOCTYPE html>
 <!--
   InfraMaps — Registro de alterações
-  v5.10 | 17/12/2026 | Alinhamento da identificação da versão; atualização do acesso ao Geoportal IDE-DF no modal de importação georreferenciada.
+  v5.10 | 17/12/2026 | Correção da camada Lotes Registrados: migração para o serviço específico CADASTRO_TERRITORIAL (camada 10), com identificação de feições atualizada.
 -->
-
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>InfraMaps v5.10 - Sistema Inteligente de Gestão de Ativos</title>
+    <title>InfraMaps v5.8 - Sistema Inteligente de Gestão de Ativos</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
     <script src="https://unpkg.com/esri-leaflet@3.0.15/dist/esri-leaflet.js"></script>
@@ -50,7 +49,7 @@
                 <div class="flex items-center gap-3">
                     <div class="text-3xl">🗺️</div>
                     <div>
-                        <h1 class="text-2xl font-bold">InfraMaps v5.10</h1>
+                        <h1 class="text-2xl font-bold">InfraMaps v5.8</h1>
                         <p class="text-sm text-blue-100">Sistema Inteligente de Gestão de Ativos com Agrupamento Automático</p>
                     </div>
                 </div>
@@ -292,14 +291,6 @@
 
             <div class="p-6 space-y-4">
                 <p class="text-sm text-slate-600">Carregue <b>fotos</b>, um <b>KML/KMZ</b> ou os dois. Com os dois, cada foto é associada ao ponto do KML <b>mais próximo</b> dentro do raio e vira um único ativo.</p>
-
-                <div class="flex flex-col gap-2 rounded-lg border border-cyan-200 bg-cyan-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div class="min-w-0">
-                        <p class="text-sm font-semibold text-cyan-950">🌐 Obter dados georreferenciados na IDE-DF</p>
-                        <p class="mt-1 text-xs text-cyan-900">Acesse o Geoportal da SEDUH para consultar e obter dados geoespaciais. Para importar pontos neste modal, utilize um arquivo KML ou KMZ.</p>
-                    </div>
-                    <a href="https://www.ide.df.gov.br/geoportal/" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-800">Abrir Geoportal ↗</a>
-                </div>
 
                 <div class="grid grid-cols-2 gap-4">
                     <div>
@@ -650,6 +641,8 @@
         let ativos = [], contratos = ['Contrato A', 'Contrato B', 'Contrato C'], tiposAtivos = [];
         let mapa = null, marcadores = {}, selectedAtivo = null, modoSelecaoAtivo = false;
         let mapasBase = {}, camadaAtual = 'satellite', db = null, fotosParaProcessar = [], charts = {};
+        const IDE_LOTES_REGISTRADOS_URL = 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/CADASTRO_TERRITORIAL/MapServer';
+        const IDE_LOTES_REGISTRADOS_LAYER_ID = 10;
         let camadaLotesRegistrados = null, lotesRegistradosAtivos = false;
 	let marcadorSelecionado = null;
         let fotosTemp = [];
@@ -844,18 +837,21 @@
             mapasBase.satellite.addTo(mapa);
             camadaAtual = 'satellite';
 
-            // Camada dinâmica independente do mapa-base: IDE-DF / Publico/IDEDF / Lotes Registrados (ID 11).
+            // Camada dinâmica independente do mapa-base: serviço específico Cadastro Territorial / Lotes Registrados (ID 10).
             if (L.esri && L.esri.dynamicMapLayer) {
                 camadaLotesRegistrados = L.esri.dynamicMapLayer({
-                    url: 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/IDEDF/MapServer',
-                    layers: [11],
+                    url: IDE_LOTES_REGISTRADOS_URL,
+                    layers: [IDE_LOTES_REGISTRADOS_LAYER_ID],
                     opacity: 0.60,
                     useCors: true
                 });
-                camadaLotesRegistrados.on('requesterror', () => mostrarToast('⚠️ Não foi possível carregar Lotes Registrados (IDE-DF).', 'error'));
-                camadaLotesRegistrados.on('click', e => identificarLoteRegistrado(e));
+                camadaLotesRegistrados.on('requesterror', evento => {
+                    console.error('Falha ao consultar a camada Lotes Registrados da IDE-DF:', evento);
+                    mostrarToast('⚠️ Falha ao carregar Lotes Registrados. Verifique a conexão com o Geoportal IDE-DF.', 'error');
+                });
+                camadaLotesRegistrados.on('click', evento => identificarLoteRegistrado(evento));
             } else {
-                console.warn('Esri Leaflet não foi carregado; camada Lotes Registrados indisponível.');
+                console.error('Esri Leaflet não foi carregado; camada Lotes Registrados indisponível.');
             }
             atualizarControleCamadas();
 
@@ -944,8 +940,8 @@
 
         function identificarLoteRegistrado(evento) {
             if (!camadaLotesRegistrados || !L.esri || !L.esri.identifyFeatures || !lotesRegistradosAtivos) return;
-            L.esri.identifyFeatures({ url: 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/IDEDF/MapServer' })
-                .on(mapa).at(evento.latlng).layers('visible:11')
+            L.esri.identifyFeatures({ url: IDE_LOTES_REGISTRADOS_URL })
+                .on(mapa).at(evento.latlng).layers('visible:' + IDE_LOTES_REGISTRADOS_LAYER_ID)
                 .run((erro, resposta) => {
                     if (erro || !resposta || !resposta.features || !resposta.features.length) return;
                     const props = resposta.features[0].properties || {};
@@ -997,6 +993,7 @@
                 document.getElementById('longitude').value = exifData.longitude;
             }
         }
+
         function atualizarMarcadores() {
             Object.values(marcadores).forEach(m => {
                 try { mapa.removeLayer(m); } catch(e) {}
@@ -1009,8 +1006,7 @@
                     const lon = parseFloat(ativo.longitude);
 		    const filtroTipo = document.getElementById('filterTipo')?.value || 'todos';
   		    const filtroContrato = document.getElementById('filterContrato')?.value || 'todos';
-                    const matchTipo = filtroTipo === 'todos' || ativo.tipo === filtroTipo;
-		    const matchContrato = filtroContrato === 'todos' || ativo.contrato === filtroContrato;
+                    const matchTipo = filtroTipo === 'todos' || ativo.tipo === filtroTipo;		    const matchContrato = filtroContrato === 'todos' || ativo.contrato === filtroContrato;
 
 		    if (!matchTipo || !matchContrato) return; // 👈 AQUI está o filtro
 
@@ -1996,7 +1992,8 @@
                 const bmp = await createImageBitmap(file);
                 try {
                     if (Math.max(bmp.width, bmp.height) <= maxPx && file.size <= 1.5 * 1024 * 1024 && /jpe?g/i.test(file.type)) {
-                        data = await lerArquivoComo(file, 'dataurl');   // já é pequena: mantém o original                    } else {
+                        data = await lerArquivoComo(file, 'dataurl');   // já é pequena: mantém o original
+                    } else {
                         data = jpegDoBitmap(bmp, maxPx, QUALIDADE_JPEG).dataUrl;
                     }
                 } finally { if (bmp.close) bmp.close(); }
@@ -2008,8 +2005,7 @@
             if (!file) return;
             try {
                 let texto;
-                if (/\.kmz$/i.test(file.name)) {
-                    if (typeof JSZip === 'undefined') throw new Error('Biblioteca JSZip não carregada (necessária para KMZ).');
+                if (/\.kmz$/i.test(file.name)) {                    if (typeof JSZip === 'undefined') throw new Error('Biblioteca JSZip não carregada (necessária para KMZ).');
                     const zip = await JSZip.loadAsync(await lerArquivoComo(file, 'buffer'));
                     const entrada = zip.file('doc.kml') || zip.file(/\.kml$/i)[0];
                     if (!entrada) throw new Error('O KMZ não contém nenhum arquivo .kml.');
