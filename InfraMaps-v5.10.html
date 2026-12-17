@@ -1,0 +1,2927 @@
+<!DOCTYPE html>
+<!--
+  InfraMaps — Registro de alterações
+  v5.10 | 17/12/2026 | Alinhamento da identificação da versão; atualização do acesso ao Geoportal IDE-DF no modal de importação georreferenciada.
+-->
+
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InfraMaps v5.10 - Sistema Inteligente de Gestão de Ativos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script src="https://unpkg.com/esri-leaflet@3.0.15/dist/esri-leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exif-js/2.3.0/exif.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; }
+        #map { height: 100%; min-height: 300px; width: 100%; z-index: 1; position: relative; background-color: #e5e7eb; }
+        .hidden { display: none !important; }
+        .modal-overlay { position: fixed; inset: 0; z-index: 9998 !important; }
+        .toast { position: fixed; bottom: 20px; right: 20px; z-index: 10000; animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { transform: translateX(400px); } to { transform: translateX(0); } }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .leaflet-container { background-color: #e5e7eb; }
+        #mapLayerSwitcher { z-index: 1000; }
+        #mapLayerThumb { position: relative; isolation: isolate; }
+        .map-layer-option:focus-visible { outline: 2px solid #67e8f9; outline-offset: -2px; }
+        .dashboard-card { transition: transform 0.2s, box-shadow 0.2s; }
+        .dashboard-card:hover { transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }
+        .atributo-field { border: 1px solid #d1d5db; border-radius: 0.5rem; padding: 0.75rem; margin: 0.5rem 0; background: #f9fafb; }
+	.marker-selecionado {
+	    filter: sepia(1) saturate(8) hue-rotate(-50deg);
+	    transform: scale(1.2);
+	    z-index: 9999999999 !important;
+	}
+        .fullscreen-overlay { position: fixed; inset: 0; z-index: 99999; background: rgba(0,0,0,0.95); display: flex; align-items: center; justify-content: center; animation: fadeIn 0.2s ease-out; }
+        .fullscreen-overlay img { max-width: 90vw; max-height: 85vh; object-fit: contain; border-radius: 0.5rem; box-shadow: 0 0 60px rgba(0,0,0,0.5); }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-50 to-slate-100">
+    <div class="flex h-screen flex-col">
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-4 shadow-lg">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="text-3xl">🗺️</div>
+                    <div>
+                        <h1 class="text-2xl font-bold">InfraMaps v5.10</h1>
+                        <p class="text-sm text-blue-100">Sistema Inteligente de Gestão de Ativos com Agrupamento Automático</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btnDashboard" class="px-4 py-2 bg-blue-500 hover:bg-blue-600 rounded-lg text-sm font-semibold">📊 Dashboard</button>
+                    <button id="btnTiposAtivos" class="px-4 py-2 bg-purple-500 hover:bg-purple-600 rounded-lg text-sm font-semibold">⚙️ Tipos</button>
+                    <button id="btnContratos" class="px-4 py-2 bg-purple-500 hover:bg-purple-600 rounded-lg text-sm font-semibold">⚙️ Contratos</button>
+		    <button class="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 rounded-lg text-sm font-semibold" onclick="exportarDados()">📤 Exportar</button>
+                    <button class="px-4 py-2 bg-red-500 hover:bg-red-600 rounded-lg text-sm font-semibold" onclick="abrirModalLimpeza()">🧹 Limpar dados</button>
+		    <button onclick="document.getElementById('inputImportar').click()"
+                            class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">
+                        📥 Importar
+                    </button>
+                    
+                    <input type="file" id="inputImportar" accept=".json" class="hidden" onchange="importarDados(event)">
+                    <div id="statusIndicador" class="flex items-center gap-2 text-sm px-3 py-1 bg-blue-500 rounded-full">
+                        <span class="w-2 h-2 bg-green-300 rounded-full animate-pulse"></span>
+                        <span>Online</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="flex flex-1 overflow-hidden gap-4 p-4">
+            <!-- Sidebar -->
+            <div class="w-96 bg-white rounded-lg shadow-lg flex flex-col overflow-hidden">
+                <div class="p-4 border-b border-slate-200 space-y-3">
+                    <input type="text" id="searchInput" placeholder="🔍 Buscar ativo..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <select id="filterContrato" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"><option value="todos">Todos os Contratos</option></select>
+                    <div class="flex gap-2 items-center text-sm">
+                        <span class="font-semibold text-slate-700">Filtrar por tipo:</span>
+                        <select id="filterTipo" class="flex-1 px-2 py-1 border rounded-md text-xs"><option value="todos">Todos</option></select>
+                    </div>
+		   <div class="flex items-center gap-2 text-sm">
+			  <span>Entre</span>
+			  
+			  <input 
+			    type="date" 
+			    id="dataInicio" 
+			    class="px-2 py-1 border rounded-md text-xs w-36"
+			  >
+			  
+			  <span>e</span>
+			  
+			  <input 
+			    type="date" 
+			    id="dataFim" 
+			    class="px-2 py-1 border rounded-md text-xs w-36"
+			  >
+		    </div> 
+		    <button 
+			    onclick="limparFiltros()" 
+			    class="text-xs text-blue-600 hover:underline"
+			>
+			    Limpar filtros
+		    </button>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btnNovoAtivo" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">➕ Ativo</button>
+                        <button id="btnImportarFotosKml" class="bg-cyan-600 hover:bg-cyan-700 text-white font-semibold py-2 px-4 rounded-lg text-sm" title="Importar fotos e/ou arquivo KML/KMZ">📷 Fotos / KML</button>
+			<!--
+                        <button id="btnImportarAtivos" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">📥 Importar</button>
+			-->
+                        
+                    </div>
+                </div>
+
+                <div id="assetsList" class="flex-1 overflow-y-auto p-4 space-y-2">
+                    <p class="text-slate-500 text-center py-8">Nenhum ativo cadastrado</p>
+                </div>
+
+                <div class="p-3 border-t border-slate-200 bg-slate-50 text-xs text-slate-500 text-center">
+                    <p id="assetCount">0 ativos cadastrados</p>
+                    <p class="text-xs text-slate-400 mt-1" id="storageInfo"></p>
+                </div>
+            </div>
+
+            <!-- Map Container -->
+            <div class="flex-1 bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
+                <div class="relative flex-1 min-h-0">
+                    <div id="map" class="w-full h-full"></div>
+                    <div id="mapLayerSwitcher" class="absolute left-4 bottom-4 z-[1000]">
+                        <div id="mapLayerMenu" class="hidden mb-2 w-52 overflow-hidden rounded-xl border border-white/10 bg-slate-950/95 p-2 text-white shadow-2xl backdrop-blur-md">
+                            <div class="px-2 pb-2 pt-1 text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">Camadas do mapa</div>
+                            <button type="button" data-basemap="satellite" onclick="selecionarMapaBase('satellite')" class="map-layer-option flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-white/10">
+                                <span class="text-lg">🛰️</span><span class="flex-1">Satélite</span><span id="mapCheckSatellite" class="text-cyan-300">✓</span>
+                            </button>
+                            <button type="button" data-basemap="street" onclick="selecionarMapaBase('street')" class="map-layer-option flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-white/10">
+                                <span class="text-lg">🗺️</span><span class="flex-1">Mapa</span><span id="mapCheckStreet" class="hidden text-cyan-300">✓</span>
+                            </button>
+                            <div class="my-1 border-t border-white/10"></div>
+                            <label class="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-white/10">
+                                <span class="text-lg">▧</span><span class="flex-1">Lotes Registrados</span>
+                                <input id="toggleLotesRegistrados" type="checkbox" class="h-4 w-4 accent-cyan-400" onchange="alternarLotesRegistrados(this.checked)">
+                            </label>
+                        </div>
+                        <button id="mapLayerThumb" type="button" onclick="alternarMenuCamadas()" aria-expanded="false" aria-label="Alternar camadas do mapa" class="group flex h-[68px] w-[112px] items-end justify-between overflow-hidden rounded-xl border border-white/30 bg-slate-900 p-2 text-left text-white shadow-xl transition hover:scale-[1.03] hover:border-white/60">
+                            <span id="mapLayerThumbArt" class="absolute inset-0 -z-0 bg-cover bg-center opacity-75" style="background-image:url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/12/1814/1250')"></span>
+                            <span class="relative z-10 rounded-md bg-black/55 px-2 py-1 text-[11px] font-semibold backdrop-blur-sm"><span id="mapLayerThumbName">Satélite</span></span>
+                            <span class="relative z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-sm backdrop-blur-sm">⌃</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Overlay -->
+    <div id="modalOverlay" class="hidden modal-overlay bg-black/50"></div>
+
+    <!-- Modal - Tipos de Ativos -->
+    <div id="modalTiposAtivos" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-5xl max-h-screen overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h3 class="text-2xl font-bold text-slate-900">⚙️ Tipos de Ativos</h3>
+                <button onclick="closeModal('modalTiposAtivos')" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <div class="p-6 space-y-6">
+                <!-- Novo Tipo -->
+                <div class="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                    <h4 class="font-semibold text-slate-900 mb-4 text-lg">➕ Criar Novo Tipo</h4>
+                    <div class="space-y-4">
+                        <input type="text" id="novoTipoNome" class="w-full px-3 py-2 border border-slate-300 rounded-lg" placeholder="Ex: Poste de Iluminação Pública">
+                        <div>
+                            <div id="novosTipoAtributos" class="space-y-2 mb-3"></div>
+                            <button type="button" onclick="adicionarCampoAtributo('novosTipoAtributos')" class="w-full px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg font-medium text-sm border border-blue-300">+ Adicionar Atributo</button>
+                        </div>
+                        <button type="button" onclick="criarNovoTipo()" class="w-full px-4 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold">✅ Criar Tipo</button>
+                    </div>
+                </div>
+
+                <!-- Lista de Tipos -->
+                <div>
+                    <h4 class="font-semibold text-slate-900 mb-4">Tipos Cadastrados</h4>
+                    <div id="listaTiposAtivos" class="grid grid-cols-2 gap-4">
+                        <p class="text-slate-500 text-sm col-span-2">Nenhum tipo cadastrado</p>
+                    </div>
+                </div>
+
+                <button onclick="closeModal('modalTiposAtivos')" class="w-full px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 rounded-lg font-semibold">✅ Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal - Novo Ativo -->
+    <div id="modalNovoAtivo" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-2xl max-h-screen overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h3 class="text-xl font-bold">Novo Ativo</h3>
+                <button onclick="closeModal('modalNovoAtivo')" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <form id="formNovoAtivo" class="p-6 space-y-4">
+                <div class="grid grid-cols-2 gap-4">
+                    <input type="text" id="nome" placeholder="Nome*" class="px-3 py-2 border border-slate-300 rounded-lg" required>
+                    <input type="text" id="identificacao" placeholder="Nº / Identificação do poste" title="Número ou identificação do poste (ex.: 03, 163, PT-045)" class="px-3 py-2 border border-slate-300 rounded-lg">
+                    <select id="tipo" class="px-3 py-2 border border-slate-300 rounded-lg" onchange="atualizarAtributosForm()" required></select>
+                    <select id="contrato" class="px-3 py-2 border border-slate-300 rounded-lg" required></select>
+                    <input type="date" id="dataImplantacao" class="px-3 py-2 border border-slate-300 rounded-lg">
+                    <input type="text" id="latitude" placeholder="Latitude*" class="px-3 py-2 border border-slate-300 rounded-lg" required>
+                    <input type="text" id="longitude" placeholder="Longitude*" class="px-3 py-2 border border-slate-300 rounded-lg" required>
+                    <div class="col-span-2 flex flex-wrap items-center gap-3">
+                        <button type="button" id="btnSelecionarCoord" class="inline-flex items-center gap-2 px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white font-semibold rounded-lg text-sm transition">
+                            <span>📍</span> Selecionar no mapa
+                        </button>
+                        <span id="modoSelecaoInfo" class="hidden text-sm text-amber-700 font-semibold">↪️ Clique no ponto desejado no mapa</span>
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-sm font-semibold text-slate-900 mb-2">📸 Fotos (com extração de coordenadas)</label>
+                        <input type="file" id="fotos" accept="image/*" multiple class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                        <p class="text-xs text-slate-500 mt-1">💡 Fotos tiradas com GPS (celular/câmera) extraem coordenadas automaticamente</p>
+                        <div id="fotoPreview" class="mt-3 grid grid-cols-3 gap-2"></div>
+                    </div>
+
+                    <div id="exifInfo" class="hidden col-span-2 p-3 bg-green-50 border border-green-300 rounded-lg">
+                        <p class="text-sm font-semibold text-green-900 mb-2">✅ Coordenadas encontradas na foto!</p>
+                        <p class="text-sm text-green-800 mb-3">Lat: <span id="exifLat"></span> | Lon: <span id="exifLon"></span></p>
+                        <button type="button" onclick="usarCoordenadaExif()" class="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-3 rounded text-sm">
+                            ✅ Usar essas coordenadas
+                        </button>
+                    </div>
+                </div>
+
+                <div id="atributosFormulario" class="border-t border-slate-200 pt-4"></div>
+
+                <div class="flex gap-3">
+                    <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg">✅ Salvar</button>
+                    <button type="button" onclick="closeModal('modalNovoAtivo')" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">❌ Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal - Editar Ativo -->
+    <div id="modalEditarAtivo" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-2xl max-h-screen overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h3 class="text-xl font-bold">Editar Ativo</h3>
+                <button onclick="closeModal('modalEditarAtivo')" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <form id="formEditarAtivo" class="p-6 space-y-4">
+                <input type="hidden" id="editarAtivoId">
+                <div class="grid grid-cols-2 gap-4">
+                    <input type="text" id="editarNome" class="px-3 py-2 border border-slate-300 rounded-lg" required>
+                    <input type="text" id="editarIdentificacao" placeholder="Nº / Identificação do poste" title="Número ou identificação do poste (ex.: 03, 163, PT-045)" class="px-3 py-2 border border-slate-300 rounded-lg">
+                    <select id="editarTipo" class="px-3 py-2 border border-slate-300 rounded-lg" onchange="atualizarAtributosFormEditar()" required></select>
+                    <select id="editarContrato" class="px-3 py-2 border border-slate-300 rounded-lg" required></select>
+                    <input type="date" id="editarDataImplantacao" class="px-3 py-2 border border-slate-300 rounded-lg">
+                    <input type="text" id="editarLatitude" class="px-3 py-2 border border-slate-300 rounded-lg" required>
+                    <input type="text" id="editarLongitude" class="px-3 py-2 border border-slate-300 rounded-lg" required>
+                    <div class="col-span-2">
+                        <label class="block text-sm font-semibold text-slate-900 mb-2">📸 Fotos</label>
+                        <div id="editarFotosExistentes" class="grid grid-cols-4 gap-2 mb-2"></div>
+                        <input type="file" id="editarFotos" accept="image/*" multiple class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                        <p class="text-xs text-slate-500 mt-1">💡 Selecione fotos adicionais para este ativo</p>
+                        <div id="editarFotoPreview" class="mt-2 grid grid-cols-4 gap-2"></div>
+                    </div>
+                </div>
+
+                <div id="atributosFormularioEditar" class="border-t border-slate-200 pt-4"></div>
+
+                <div class="flex gap-3">
+                    <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg">✅ Salvar</button>
+                    <button type="button" onclick="closeModal('modalEditarAtivo')" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">❌ Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal - Importar Fotos e/ou KML -->
+    <div id="modalImportacao" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-5xl max-h-screen overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between z-10">
+                <h3 class="text-xl font-bold text-slate-900">📷 Importar fotos e/ou KML</h3>
+                <button onclick="fecharModalImportacao()" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <p class="text-sm text-slate-600">Carregue <b>fotos</b>, um <b>KML/KMZ</b> ou os dois. Com os dois, cada foto é associada ao ponto do KML <b>mais próximo</b> dentro do raio e vira um único ativo.</p>
+
+                <div class="flex flex-col gap-2 rounded-lg border border-cyan-200 bg-cyan-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold text-cyan-950">🌐 Obter dados georreferenciados na IDE-DF</p>
+                        <p class="mt-1 text-xs text-cyan-900">Acesse o Geoportal da SEDUH para consultar e obter dados geoespaciais. Para importar pontos neste modal, utilize um arquivo KML ou KMZ.</p>
+                    </div>
+                    <a href="https://www.ide.df.gov.br/geoportal/" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-800">Abrir Geoportal ↗</a>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-900 mb-2">📷 Fotos (opcional)</label>
+                        <input type="file" id="fotosUploadMultiplos" accept="image/*" multiple class="w-full px-3 py-2 border-2 border-dashed border-slate-300 rounded-lg text-sm bg-blue-50">
+                        <p class="text-xs text-slate-500 mt-1">JPG com GPS é ideal. As fotos são lidas uma a uma, então pode selecionar muitas. Fotos sem GPS não podem ser associadas pelo raio.</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-900 mb-2">🗺️ KML ou KMZ (opcional)</label>
+                        <input type="file" id="arquivoKml" accept=".kml,.kmz" class="w-full px-3 py-2 border-2 border-dashed border-slate-300 rounded-lg text-sm bg-emerald-50">
+                        <p class="text-xs text-slate-500 mt-1">Cada ponto (Placemark) vira um ativo. Linhas e polígonos são ignorados.</p>
+                    </div>
+                </div>
+
+                <div class="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                    <label class="block text-sm font-semibold text-slate-900 mb-2">📏 Raio (metros)</label>
+                    <p class="text-xs text-slate-600 mb-2">Foto dentro do raio de um ponto do KML → mesmo ativo. Fotos sem ponto no raio se agrupam entre si por este mesmo raio.</p>
+                    <div class="flex items-end gap-4">
+                        <div class="flex-1"><input type="range" id="raioAgrupamento" min="0" max="500" value="10" step="5" class="w-full cursor-pointer"></div>
+                        <div class="text-center bg-white rounded-lg p-3 border border-blue-300">
+                            <p class="text-3xl font-bold text-blue-600" id="raioValor">10</p>
+                            <p class="text-xs text-slate-600">metros</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-50 rounded-lg p-4 border border-slate-200 space-y-3">
+                    <p id="impSemTipos" class="hidden p-2 bg-amber-50 border border-amber-300 rounded text-sm text-amber-900">⚠️ Nenhum tipo de ativo cadastrado. Feche esta janela e crie um em <b>⚙️ Tipos</b> (ex.: "Poste").</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="block text-sm font-semibold text-slate-900 mb-1">Tipo de ativo*</label><select id="tipoUploadMultiplo" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"></select></div>
+                        <div><label class="block text-sm font-semibold text-slate-900 mb-1">Contrato*</label><select id="contratoMultiplos" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"></select></div>
+                    </div>
+                    <div id="impOpcoesFotos" class="hidden">
+                        <label class="block text-sm font-semibold text-slate-900 mb-1">Qualidade das fotos ao salvar</label>
+                        <select id="impQualidade" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                            <option value="1600">Reduzida — até 1600 px (recomendado, ≈ 0,3 MB por foto)</option>
+                            <option value="2560">Média — até 2560 px</option>
+                            <option value="0">Original (usa muita memória e espaço)</option>
+                        </select>
+                        <p class="text-xs text-slate-500 mt-1">A prévia usa miniaturas; cada foto só é processada ao importar. Reduzir evita travar o navegador com muitas fotos.</p>
+                    </div>
+                    <div id="impOpcoesKml" class="hidden grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-sm font-semibold text-slate-900 mb-1">Nº / Identificação do poste</label>
+                            <select id="kmlIdentModo" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                                <option value="auto">Número no início do nome (ex.: "03 - 12/600" → 03)</option>
+                                <option value="nome">Usar o nome completo do ponto</option>
+                                <option value="nenhum">Não preencher</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-semibold text-slate-900 mb-1">Data de implantação (opcional)</label>
+                            <input type="date" id="kmlData" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                            <p class="text-xs text-slate-500 mt-1">Ordem: data do KML → data da foto → este campo.</p>
+                        </div>
+                    </div>
+                    <div id="kmlMapeamentoAtributos" class="hidden bg-amber-50 rounded-lg p-4 border border-amber-200 space-y-3">
+                        <div class="flex items-center justify-between gap-3">
+                            <div><h4 class="font-semibold text-slate-900">🔀 Mapear atributos do KML</h4>
+                            <p class="text-xs text-slate-600 mt-1">Associe cada campo encontrado no KML a um campo do InfraMaps. Campos não associados serão ignorados.</p></div>
+                            <span id="kmlQtdCampos" class="text-xs bg-white border rounded-full px-2 py-1 text-slate-600"></span>
+                        </div>
+                        <div id="kmlMapeamentoLista" class="space-y-2"></div>
+                    </div>
+                    <div id="impOpcoesMistas" class="space-y-1">
+                        <label id="impLinhaPontosSemFoto" class="hidden flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" id="impCriarPontosSemFoto" checked> Importar também os pontos do KML que ficaram sem foto no raio</label>
+                        <label id="impLinhaFotosSemPonto" class="hidden flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" id="impCriarFotosSemPonto" checked> Criar ativos novos para as fotos que ficaram sem destino (ponto do KML ou ativo cadastrado) no raio</label>
+                    </div>
+                </div>
+
+                <div id="impOpcoesCadastrados" class="hidden bg-purple-50 rounded-lg p-4 border border-purple-200 space-y-3">
+                    <label class="flex items-center gap-2 text-sm font-semibold text-slate-900"><input type="checkbox" id="impUsarCadastrados"> 🔗 Associar também a ativos já cadastrados dentro do raio</label>
+                    <div id="impFiltrosCadastrados" class="hidden space-y-3">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="block text-sm font-semibold text-slate-900 mb-1">Somente ativos do contrato</label><select id="impFiltroContrato" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"></select></div>
+                            <div><label class="block text-sm font-semibold text-slate-900 mb-1">Somente ativos do tipo</label><select id="impFiltroTipo" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"></select></div>
+                        </div>
+                        <label class="flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" id="impFiltroSemFoto"> Somente ativos que ainda não têm foto</label>
+                        <p id="impResumoFiltro" class="text-xs text-purple-900"></p>
+                    </div>
+                </div>
+
+                <div id="impResumo" class="hidden p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-900"></div>
+
+                <div id="impPreview" class="hidden max-h-80 overflow-y-auto border border-slate-200 rounded-lg">
+                    <table class="w-full text-sm">
+                        <thead class="bg-slate-100 sticky top-0">
+                            <tr>
+                                <th class="text-left px-2 py-2 font-semibold">Resultado</th>
+                                <th class="text-left px-2 py-2 font-semibold">Origem</th>
+                                <th class="text-left px-2 py-2 font-semibold">Nº</th>
+                                <th class="text-left px-2 py-2 font-semibold">Nome</th>
+                                <th class="text-left px-2 py-2 font-semibold">Fotos</th>
+                                <th class="text-left px-2 py-2 font-semibold">Coordenadas</th>
+                                <th class="text-left px-2 py-2 font-semibold">Dist. máx.</th>
+                            </tr>
+                        </thead>
+                        <tbody id="impPreviewBody"></tbody>
+                    </table>
+                </div>
+
+                <div id="impProgresso" class="hidden space-y-1">
+                    <p id="impProgressoTexto" class="text-sm text-slate-700"></p>
+                    <div class="h-2 bg-slate-200 rounded"><div id="impProgressoBarra" class="h-2 bg-blue-600 rounded" style="width:0%"></div></div>
+                </div>
+
+                <div class="flex gap-2 border-t border-slate-200 pt-4">
+                    <button id="btnConfirmarImportacao" onclick="importarFotosKml()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg disabled:bg-gray-400" disabled>✅ Importar (0 novos)</button>
+                    <button onclick="fecharModalImportacao()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">❌ Cancelar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Banner - modo merge -->
+    <div id="mergeBanner" class="hidden fixed top-3 left-1/2 -translate-x-1/2 bg-purple-700 text-white rounded-lg shadow-xl px-4 py-2 flex items-center gap-3 text-sm" style="z-index: 9990;">
+        <span id="mergeBannerTexto"></span>
+        <button id="mergeBtnProximo" onclick="mergeComMaisProximo()" class="hidden bg-white/20 hover:bg-white/30 px-3 py-1 rounded font-semibold"></button>
+        <button onclick="cancelarMerge()" class="bg-white/20 hover:bg-white/30 px-3 py-1 rounded font-semibold">Cancelar (Esc)</button>
+    </div>
+
+    <!-- Modal - Mesclar ativos -->
+    <div id="modalMergeAtivos" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-3xl max-h-screen overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h3 class="text-xl font-bold text-slate-900">🔀 Mesclar ativos</h3>
+                <button onclick="cancelarModalMerge()" class="text-2xl cursor-pointer">×</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <p class="text-sm text-slate-600">Para cada campo, escolha o valor que deve permanecer no ativo final.</p>
+                <div id="mergeAviso"></div>
+                <div class="border border-slate-200 rounded-lg overflow-hidden">
+                    <table class="w-full text-sm">
+                        <thead class="bg-slate-100">
+                            <tr>
+                                <th class="text-left px-3 py-2 font-semibold w-40">Campo</th>
+                                <th id="mergeColA" class="text-left px-3 py-2 font-semibold"></th>
+                                <th id="mergeColB" class="text-left px-3 py-2 font-semibold"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="mergeCorpo"></tbody>
+                    </table>
+                </div>
+                <div id="mergeExtras" class="text-sm text-slate-700 space-y-1"></div>
+                <div class="flex gap-2 border-t border-slate-200 pt-4">
+                    <button id="btnConfirmarMerge" onclick="confirmarMerge()" class="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2 px-4 rounded-lg">🔀 Mesclar</button>
+                    <button onclick="cancelarModalMerge()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">❌ Cancelar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal - Contratos -->
+    <div id="modalContratos" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-md">
+            <div class="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h3 class="text-xl font-bold">Gerenciar Contratos</h3>
+                <button onclick="closeModal('modalContratos')" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <div class="flex gap-2">
+                    <input type="text" id="novoContratoInput" class="flex-1 px-3 py-2 border border-slate-300 rounded-lg" placeholder="Novo contrato">
+                    <button type="button" onclick="adicionarContrato()" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg">➕</button>
+                </div>
+
+                <div id="listaContratos" class="space-y-2 max-h-60 overflow-y-auto">
+                    <p class="text-slate-500 text-sm">Nenhum contrato</p>
+                </div>
+
+                <button type="button" onclick="closeModal('modalContratos')" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal - Dashboard -->
+    <div id="modalDashboard" class="hidden fixed inset-0 flex items-center justify-center p-4" style="z-index: 9999;">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-6xl max-h-screen overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <h3 class="text-2xl font-bold">📊 Dashboard</h3>
+                <button onclick="closeModal('modalDashboard')" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <div class="p-6 space-y-6">
+                <div class="grid grid-cols-4 gap-4">
+                    <div class="bg-blue-100 rounded-lg p-4 border border-blue-200">
+                        <p class="text-sm font-semibold text-slate-600">Ativos</p>
+                        <p id="dashTotalAtivos" class="text-3xl font-bold text-blue-600 mt-2">0</p>
+                    </div>
+                    <div class="bg-green-100 rounded-lg p-4 border border-green-200">
+                        <p class="text-sm font-semibold text-slate-600">Contratos</p>
+                        <p id="dashTotalContratos" class="text-3xl font-bold text-green-600 mt-2">0</p>
+                    </div>
+                    <div class="bg-purple-100 rounded-lg p-4 border border-purple-200">
+                        <p class="text-sm font-semibold text-slate-600">Tipos</p>
+                        <p id="dashTotalTipos" class="text-3xl font-bold text-purple-600 mt-2">0</p>
+                    </div>
+                    <div class="bg-orange-100 rounded-lg p-4 border border-orange-200">
+                        <p class="text-sm font-semibold text-slate-600">Espaço</p>
+                        <p id="dashEspacoUsado" class="text-3xl font-bold text-orange-600 mt-2">0 MB</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-slate-50 rounded-lg p-4 border border-slate-200">
+                        <h4 class="font-semibold text-slate-900 mb-4">Ativos por Contrato</h4>
+                        <canvas id="chartContratos"></canvas>
+                    </div>
+                    <div class="bg-slate-50 rounded-lg p-4 border border-slate-200">
+                        <h4 class="font-semibold text-slate-900 mb-4">Ativos por Tipo</h4>
+                        <canvas id="chartTipos"></canvas>
+                    </div>
+                </div>
+
+                <button onclick="closeModal('modalDashboard')" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">✅ Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Painel de Detalhes -->
+    <div id="assetDetailsPanel" class="hidden fixed bottom-0 right-0 w-96 bg-white border-l border-slate-200 shadow-2xl max-h-screen overflow-y-auto z-40">
+        <div class="p-6">
+            <div class="flex items-start justify-between mb-4">
+                <div>
+                    <h2 id="assetName" class="text-2xl font-bold text-slate-900"></h2>
+                    <p id="assetType" class="text-slate-600 mt-1"></p>
+                </div>
+                <button onclick="fecharDetalhesAtivo()" class="text-2xl cursor-pointer">×</button>
+            </div>
+
+            <div class="space-y-3 mb-4 text-sm border-b border-slate-200 pb-4">
+                <p id="assetIdentRow" class="hidden"><span class="font-medium text-slate-500">Nº / Identificação:</span> <span id="assetIdent" class="text-slate-900 font-semibold"></span></p>
+                <p><span class="font-medium text-slate-500">Contrato:</span> <span id="assetContrato" class="text-slate-900 font-semibold"></span></p>
+                <p><span class="font-medium text-slate-500">Data:</span> <span id="assetData" class="text-slate-900"></span></p>
+                <p>
+				  <span class="font-medium text-slate-500">Coord:</span> 
+				  <span id="assetCoord" class="text-slate-900 font-mono text-xs"></span>
+				  <button onclick="editarCoordenadaAtivo()" 
+						  class="ml-2 text-xs text-blue-600 hover:underline">
+					  ✏️
+				  </button>
+				</p>
+                <p id="assetObsRow" class="hidden"><span class="font-medium text-slate-500">Obs.:</span> <span id="assetObs" class="text-slate-700 whitespace-pre-line"></span></p>
+            </div>
+
+            <div id="assetAtributos" class="hidden mb-4 pb-4 border-b border-slate-200">
+                <p class="text-sm font-semibold text-slate-900 mb-2">Atributos</p>
+                <div id="assetAtributosLista" class="space-y-2 text-sm"></div>
+            </div>
+
+            <div id="assetFotos" class="hidden mb-4 pb-4 border-b border-slate-200">
+                <p class="text-sm font-semibold text-slate-900 mb-2">🖼️ Fotos</p>
+                <div id="fotosGaleria" class="grid grid-cols-3 gap-2"></div>
+            </div>
+
+            <div class="space-y-2">
+                <button onclick="abrirStreetViewAtivo()" class="w-full px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium rounded-lg text-sm">🌎 Visualizar no Street View</button>
+                <button onclick="abrirEditarAtivo()" class="w-full px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 font-medium rounded-lg text-sm">✏️ Editar</button>
+				<button onclick="iniciarMergeAtivo()" 
+						class="w-full px-4 py-2 bg-purple-50 hover:bg-purple-100 text-purple-600 font-medium rounded-lg text-sm">
+					🔀 Merge com outro ativo
+				</button>
+                <button onclick="deletarAtivoSelecionado()" class="w-full px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 font-medium rounded-lg text-sm">🗑️ Deletar</button>
+                <button onclick="fecharDetalhesAtivo()" class="w-full px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-900 font-medium rounded-lg text-sm">✅ Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal - Google Street View -->
+    <div id="streetViewModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-3 md:p-6" style="z-index: 100001;">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl h-[88vh] flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50">
+                <div class="min-w-0">
+                    <h3 class="font-bold text-slate-900">🌎 Google Street View</h3>
+                    <p id="streetViewLegenda" class="text-xs text-slate-500 truncate">Visualização da localização do ativo</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <a id="streetViewAbrirGoogle" href="#" target="_blank" rel="noopener noreferrer" class="px-3 py-2 text-sm font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg">Abrir no Google Maps ↗</a>
+                    <button onclick="fecharStreetView()" class="w-9 h-9 rounded-lg text-2xl text-slate-600 hover:bg-slate-200" aria-label="Fechar">×</button>
+                </div>
+            </div>
+            <div class="flex-1 min-h-0 bg-slate-100">
+                <iframe id="streetViewFrame" title="Google Street View" class="w-full h-full border-0" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            </div>
+            <div class="px-4 py-2 text-xs text-slate-500 border-t border-slate-200">A disponibilidade e a posição da imagem dependem da cobertura do Google Street View na região.</div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Photo Viewer -->
+    <div id="fullscreenViewer" class="fullscreen-overlay hidden" onclick="fecharFullscreen(event)">
+        <button onclick="fecharFullscreen()" class="absolute top-4 right-4 text-white text-4xl font-bold hover:text-red-400 z-10 bg-black/40 rounded-full w-12 h-12 flex items-center justify-center">×</button>
+        <button onclick="downloadFoto()" class="absolute top-4 left-4 text-white text-sm font-semibold hover:text-blue-300 z-10 bg-black/40 rounded-lg px-4 py-2 flex items-center gap-2">⬇️ Download</button>
+        <button onclick="fotoAnterior()" class="absolute left-4 top-1/2 -translate-y-1/2 text-white text-4xl font-bold hover:text-blue-300 z-10 bg-black/40 rounded-full w-12 h-12 flex items-center justify-center">‹</button>
+        <button onclick="proximaFoto()" class="absolute right-4 top-1/2 -translate-y-1/2 text-white text-4xl font-bold hover:text-blue-300 z-10 bg-black/40 rounded-full w-12 h-12 flex items-center justify-center">›</button>
+        <img id="fullscreenImg" src="" alt="Foto em tela cheia">
+        <div class="absolute bottom-4 left-1/2 -translate-x-1/2 text-white text-sm bg-black/60 rounded-lg px-4 py-2">
+            <span id="fullscreenCaption"></span>
+        </div>
+    </div>
+
+    <!-- Modal - Limpeza de dados -->
+    <div id="modalLimpeza" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center p-4" style="z-index:100000;">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between p-5 border-b border-slate-200">
+                <div><h3 class="text-xl font-bold text-slate-900">🧹 Limpeza de dados</h3><p class="text-sm text-slate-500 mt-1">Exclua registros de forma seletiva, desfaça importações ou limpe todos os ativos.</p></div>
+                <button onclick="closeModal('modalLimpeza')" class="text-2xl text-slate-500">×</button>
+            </div>
+            <div class="p-5 space-y-5">
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 border border-blue-200 p-3">
+                    <div><p class="font-semibold text-blue-900">Antes de excluir</p><p class="text-xs text-blue-800">Exporte um backup JSON. Ele inclui ativos, fotos, contratos e tipos cadastrados.</p></div>
+                    <button onclick="exportarDados()" class="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold">📤 Exportar backup</button>
+                </div>
+                <section class="border border-slate-200 rounded-lg p-4 space-y-3">
+                    <div><h4 class="font-bold text-slate-900">1. Limpeza seletiva</h4><p class="text-xs text-slate-500">Apaga os ativos que correspondem aos filtros escolhidos. Tipos e contratos são preservados.</p></div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label class="text-sm">Contrato<select id="limparFiltroContrato" class="mt-1 w-full border rounded-lg p-2"><option value="todos">Todos os contratos</option></select></label>
+                        <label class="text-sm">Tipo de ativo<select id="limparFiltroTipo" class="mt-1 w-full border rounded-lg p-2"><option value="todos">Todos os tipos</option></select></label>
+                        <label class="text-sm">Data inicial<input id="limparDataInicio" type="date" class="mt-1 w-full border rounded-lg p-2"></label>
+                        <label class="text-sm">Data final<input id="limparDataFim" type="date" class="mt-1 w-full border rounded-lg p-2"></label>
+                    </div>
+                    <p id="limparPrevia" class="text-sm font-semibold text-slate-700">0 ativo(s) serão excluídos.</p>
+                    <button onclick="excluirAtivosFiltrados()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-semibold">🗑️ Excluir ativos filtrados</button>
+                </section>
+                <section class="border border-slate-200 rounded-lg p-4 space-y-3">
+                    <div><h4 class="font-bold text-slate-900">2. Desfazer importação</h4><p class="text-xs text-slate-500">Reverte uma importação feita pela ferramenta Fotos / KML, removendo os ativos criados e restaurando os ativos atualizados.</p></div>
+                    <div id="listaHistoricoImportacoes" class="space-y-2 text-sm"><p class="text-slate-500">Nenhuma importação rastreada.</p></div>
+                </section>
+                <section class="border border-red-200 bg-red-50 rounded-lg p-4 space-y-3">
+                    <div><h4 class="font-bold text-red-900">3. Limpeza geral</h4><p class="text-xs text-red-800">Remove todos os ativos e fotos cadastrados. Mantém os tipos de ativos e os contratos para reutilização.</p></div>
+                    <p id="limparTotalAtivos" class="text-sm font-semibold text-red-900"></p>
+                    <button onclick="limparTodosAtivos()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold">⚠️ Excluir todos os ativos</button>
+                </section>
+            </div>
+            <div class="p-4 border-t border-slate-200"><button onclick="closeModal('modalLimpeza')" class="w-full px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg font-semibold">Fechar</button></div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toastContainer"></div>
+
+    <script>
+        // ========== CONFIGURAÇÃO ==========
+        // Insira abaixo a chave da Google Maps Platform com a Maps Embed API habilitada.
+        // Restrinja a chave por HTTP referrer e pela API Maps Embed API no Google Cloud.
+        const GOOGLE_MAPS_API_KEY = 'COLE_SUA_CHAVE_GOOGLE_MAPS_AQUI';
+
+        // ========== ESTADO GLOBAL ==========
+        let ativos = [], contratos = ['Contrato A', 'Contrato B', 'Contrato C'], tiposAtivos = [];
+        let mapa = null, marcadores = {}, selectedAtivo = null, modoSelecaoAtivo = false;
+        let mapasBase = {}, camadaAtual = 'satellite', db = null, fotosParaProcessar = [], charts = {};
+        let camadaLotesRegistrados = null, lotesRegistradosAtivos = false;
+	let marcadorSelecionado = null;
+        let fotosTemp = [];
+        let exifData = null;
+		let modoEdicaoCoordenada = false; let ativoEditandoCoord = null;
+		let modoMerge = false; let ativoMergeBase = null;
+
+        // ========== INICIALIZAÇÃO ==========
+        document.addEventListener('DOMContentLoaded', async () => {
+            await inicializarBancoDados();
+            inicializarMapa();
+            renderizarContratos();
+            renderizarTiposAtivos();
+            renderizarAtivos();
+            atualizarMarcadores();
+            setupEventListeners();
+            mostrarToast('✅ Sistema inicializado!', 'success');
+        });
+
+        function inicializarBancoDados() {
+            return new Promise(resolve => {
+                const req = indexedDB.open('InfraMapsDBv5', 4);
+                req.onerror = () => {
+                    ativos = JSON.parse(localStorage.getItem('ativos')) || [];
+                    contratos = JSON.parse(localStorage.getItem('contratos')) || contratos;
+                    tiposAtivos = JSON.parse(localStorage.getItem('tiposAtivos')) || [];
+                    resolve();
+                };
+                req.onsuccess = () => {
+                    db = req.result;
+                    carregarDosBancoDados();
+                    resolve();
+                };
+                req.onupgradeneeded = e => {
+                    const d = e.target.result;
+                    if (!d.objectStoreNames.contains('ativos')) d.createObjectStore('ativos', {keyPath:'id'});
+                    if (!d.objectStoreNames.contains('contratos')) d.createObjectStore('contratos', {keyPath:'nome'});
+                    if (!d.objectStoreNames.contains('tiposAtivos')) d.createObjectStore('tiposAtivos', {keyPath:'id'});
+                };
+            });
+        }
+
+        async function carregarDosBancoDados() {
+            if (!db) return;
+        
+            const tx = db.transaction(['ativos', 'contratos', 'tiposAtivos'], 'readonly');
+        
+            const pAtivos = new Promise(res => {
+                tx.objectStore('ativos').getAll().onsuccess = e => {
+                    ativos = e.target.result || [];
+                    registrarAtivosGravados(ativos);
+                    res();
+                };
+            });
+        
+            const pTipos = new Promise(res => {
+                tx.objectStore('tiposAtivos').getAll().onsuccess = e => {
+                    tiposAtivos = e.target.result || [];
+                    renderizarTiposAtivos();
+                    res();
+                };
+            });
+        
+            const pContratos = new Promise(res => {
+                tx.objectStore('contratos').getAll().onsuccess = e => {
+                    const l = e.target.result.map(c => c.nome);
+                    if (l.length > 0) contratos = l;
+                    renderizarContratos();
+                    res();
+                };
+            });
+        
+            await Promise.all([pAtivos, pTipos, pContratos]);
+        
+            // 🔥 roda UMA VEZ, no momento certo
+            renderizarAtivos();
+            atualizarMarcadores();
+        }
+
+        // ---------- Persistência ----------
+        // Antes: a cada gravação, o banco era apagado e TODAS as fotos eram regravadas (e, se o navegador abortasse
+        // a transação, a Promise nunca terminava). Agora grava só o que mudou, e avisa/retorna false se falhar.
+        const assinaturasAtivos = new Map();   // id -> assinatura do que já está no IndexedDB
+        let ativosSincronizados = false;       // false => próxima gravação reescreve tudo e refaz as assinaturas
+
+        function assinaturaAtivo(a) {
+            const { fotosData, ...resto } = a;
+            return JSON.stringify(resto) + '|' + (fotosData || []).map(f => `${f.id}:${(f.data || '').length}`).join(',');
+        }
+
+        function registrarAtivosGravados(lista) {
+            assinaturasAtivos.clear();
+            lista.forEach(a => assinaturasAtivos.set(a.id, assinaturaAtivo(a)));
+            ativosSincronizados = true;
+        }
+
+        function salvarNoBancoDados(tipo, dados) {
+            if (!db) {
+                try { localStorage.setItem(tipo, JSON.stringify(dados)); return Promise.resolve(true); }
+                catch (e) { mostrarToast('❌ Armazenamento cheio: não foi possível salvar', 'error'); return Promise.resolve(false); }
+            }
+            return new Promise(resolve => {
+                let tx = null, terminou = false;
+                const fim = ok => { if (terminou) return; terminou = true; if (!ok) mostrarToast('❌ Falha ao gravar no navegador (armazenamento cheio?)', 'error'); resolve(ok); };
+                try {
+                    tx = db.transaction([tipo], 'readwrite');
+                    const s = tx.objectStore(tipo);
+                    if (tipo === 'ativos') {
+                        const novas = new Map();
+                        if (!ativosSincronizados) {
+                            s.clear();
+                            dados.forEach(a => { s.put(a); novas.set(a.id, assinaturaAtivo(a)); });
+                        } else {
+                            const ids = new Set(dados.map(a => a.id));
+                            assinaturasAtivos.forEach((_, id) => { if (!ids.has(id)) s.delete(id); });
+                            dados.forEach(a => {
+                                const sg = assinaturaAtivo(a);
+                                if (assinaturasAtivos.get(a.id) !== sg) s.put(a);
+                                novas.set(a.id, sg);
+                            });
+                        }
+                        // As transações do IndexedDB executam na ordem em que são criadas, então o estado esperado do
+                        // banco já vale a partir daqui (se falhar, ativosSincronizados=false força regravar tudo).
+                        assinaturasAtivos.clear();
+                        novas.forEach((v, k) => assinaturasAtivos.set(k, v));
+                        ativosSincronizados = true;
+                    } else {
+                        s.clear();
+                        if (tipo === 'contratos') dados.forEach(c => s.add({ nome: c }));
+                        else if (tipo === 'tiposAtivos') dados.forEach(t => s.add(t));
+                    }
+                    tx.oncomplete = () => fim(true);
+                    const falhou = () => { if (tipo === 'ativos') ativosSincronizados = false; fim(false); };
+                    tx.onabort = falhou;
+                    tx.onerror = falhou;
+                } catch (e) {
+                    console.error(e);
+                    try { if (tx) tx.abort(); } catch (_) { /* já finalizada */ }   // não deixa gravação pela metade
+                    if (tipo === 'ativos') ativosSincronizados = false;
+                    fim(false);
+                }
+            });
+        }
+
+        // Estimativa barata do espaço ocupado (sem montar um JSON gigante com todas as fotos)
+        function estimarTamanhoMB() {
+            let bytes = 0;
+            ativos.forEach(a => {
+                bytes += 600;
+                (a.fotosData || []).forEach(f => { bytes += (f.data || '').length + (f.thumb || '').length; });
+            });
+            return (bytes / 1024 / 1024).toFixed(2);
+        }
+
+        function salvarImagem(ativoId, imagemData) {
+            if (!db) return;
+
+            const tx = db.transaction(['imagens'], 'readwrite');
+            const store = tx.objectStore('imagens');
+            
+            store.add({
+                id: Date.now().toString() + Math.random(),
+                ativoId: ativoId,
+                data: imagemData,
+                dataCriacao: new Date().toISOString()
+            });
+        }
+
+        function carregarImagensDoAtivo(ativoId) {
+            return new Promise((resolve) => {
+                if (!db) {
+                    resolve([]);
+                    return;
+                }
+
+                const tx = db.transaction(['imagens'], 'readonly');
+                const store = tx.objectStore('imagens');
+                const request = store.getAll();
+
+                request.onsuccess = () => {
+                    const imagens = request.result.filter(img => img.ativoId === ativoId);
+                    resolve(imagens);
+                };
+            });
+        }
+
+        function inicializarMapa() {
+            if (mapa) mapa.remove();
+            mapa = L.map('map').setView([-15.7942, -47.8822], 11);
+            mapasBase.street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '© OpenStreetMap', maxZoom: 19});
+            mapasBase.satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: '© Esri', maxZoom: 19});
+            mapasBase.satellite.addTo(mapa);
+            camadaAtual = 'satellite';
+
+            // Camada dinâmica independente do mapa-base: IDE-DF / Publico/IDEDF / Lotes Registrados (ID 11).
+            if (L.esri && L.esri.dynamicMapLayer) {
+                camadaLotesRegistrados = L.esri.dynamicMapLayer({
+                    url: 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/IDEDF/MapServer',
+                    layers: [11],
+                    opacity: 0.60,
+                    useCors: true
+                });
+                camadaLotesRegistrados.on('requesterror', () => mostrarToast('⚠️ Não foi possível carregar Lotes Registrados (IDE-DF).', 'error'));
+                camadaLotesRegistrados.on('click', e => identificarLoteRegistrado(e));
+            } else {
+                console.warn('Esri Leaflet não foi carregado; camada Lotes Registrados indisponível.');
+            }
+            atualizarControleCamadas();
+
+            // Evento de clique no mapa para seleção de coordenadas
+            mapa.on('click', e => {
+                if (modoEdicaoCoordenada && ativoEditandoCoord) {
+                    ativoEditandoCoord.latitude = e.latlng.lat.toFixed(7);
+                    ativoEditandoCoord.longitude = e.latlng.lng.toFixed(7);
+                    salvarNoBancoDados('ativos', ativos);
+                    atualizarMarcadores();
+                    mostrarDetalhesAtivo(ativoEditandoCoord);
+                    modoEdicaoCoordenada = false;
+                    ativoEditandoCoord = null;
+                    mostrarToast('📍 Coordenadas atualizadas!', 'success');
+                    return;
+                }
+                if (modoSelecaoAtivo) {
+                    document.getElementById('latitude').value = e.latlng.lat.toFixed(7);
+                    document.getElementById('longitude').value = e.latlng.lng.toFixed(7);
+                    modoSelecaoAtivo = false;
+                    const btn = document.getElementById('btnSelecionarCoord');
+                    btn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                    btn.classList.add('bg-amber-500', 'hover:bg-amber-600');
+                    btn.innerHTML = '<span>📍</span> Selecionar no mapa';
+                    document.getElementById('modoSelecaoInfo').classList.add('hidden');
+                    mapa.dragging.enable();
+                    mostrarToast('📍 Coordenadas selecionadas!', 'success');
+                }
+            });
+        }
+
+        function alternarMenuCamadas() {
+            const menu = document.getElementById('mapLayerMenu');
+            const botao = document.getElementById('mapLayerThumb');
+            const abrir = menu.classList.contains('hidden');
+            menu.classList.toggle('hidden', !abrir);
+            botao.setAttribute('aria-expanded', String(abrir));
+            botao.querySelector('span:last-child').textContent = abrir ? '⌄' : '⌃';
+        }
+
+        function selecionarMapaBase(tipo) {
+            trocarMapaBase(tipo);
+            atualizarControleCamadas();
+        }
+
+        function trocarMapaBase(tipo) {
+            if (!mapasBase[tipo] || tipo === camadaAtual) return;
+            try {
+                if (mapasBase[camadaAtual] && mapa.hasLayer(mapasBase[camadaAtual])) mapa.removeLayer(mapasBase[camadaAtual]);
+                mapasBase[tipo].addTo(mapa);
+                camadaAtual = tipo;
+                atualizarControleCamadas();
+            } catch (e) {
+                console.error(e);
+                mostrarToast('❌ Erro ao trocar mapa-base', 'error');
+            }
+        }
+
+        function alternarLotesRegistrados(ativar) {
+            if (!camadaLotesRegistrados) {
+                mostrarToast('⚠️ A camada IDE-DF não foi carregada. Verifique sua conexão.', 'error');
+                document.getElementById('toggleLotesRegistrados').checked = false;
+                return;
+            }
+            lotesRegistradosAtivos = Boolean(ativar);
+            if (lotesRegistradosAtivos) camadaLotesRegistrados.addTo(mapa);
+            else if (mapa.hasLayer(camadaLotesRegistrados)) mapa.removeLayer(camadaLotesRegistrados);
+            atualizarControleCamadas();
+        }
+
+        function atualizarControleCamadas() {
+            const sat = camadaAtual === 'satellite';
+            document.getElementById('mapCheckSatellite')?.classList.toggle('hidden', !sat);
+            document.getElementById('mapCheckStreet')?.classList.toggle('hidden', sat);
+            const nome = document.getElementById('mapLayerThumbName');
+            if (nome) nome.textContent = sat ? 'Satélite' : 'Mapa';
+            const art = document.getElementById('mapLayerThumbArt');
+            if (art) art.style.backgroundImage = sat
+                ? "url('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/12/1814/1250')"
+                : "url('https://tile.openstreetmap.org/12/1250/1814.png')";
+            const check = document.getElementById('toggleLotesRegistrados');
+            if (check) check.checked = lotesRegistradosAtivos;
+            const thumb = document.getElementById('mapLayerThumb');
+            if (thumb) thumb.title = lotesRegistradosAtivos ? 'Camada Lotes Registrados ativada' : 'Camadas do mapa';
+        }
+
+        function identificarLoteRegistrado(evento) {
+            if (!camadaLotesRegistrados || !L.esri || !L.esri.identifyFeatures || !lotesRegistradosAtivos) return;
+            L.esri.identifyFeatures({ url: 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/IDEDF/MapServer' })
+                .on(mapa).at(evento.latlng).layers('visible:11')
+                .run((erro, resposta) => {
+                    if (erro || !resposta || !resposta.features || !resposta.features.length) return;
+                    const props = resposta.features[0].properties || {};
+                    const linhas = Object.entries(props).filter(([k,v]) => v !== null && v !== '' && !/^shape/i.test(k)).slice(0, 12)
+                        .map(([k,v]) => `<div><b>${String(k).replace(/</g,'&lt;')}:</b> ${String(v).replace(/</g,'&lt;')}</div>`).join('');
+                    L.popup().setLatLng(evento.latlng).setContent(`<div class="text-xs max-h-56 overflow-auto"><b>Lote Registrado</b>${linhas}</div>`).openOn(mapa);
+                });
+        }
+
+        function extrairExifDaFoto(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    EXIF.getData(img, function() {
+                        const lat = EXIF.getTag(this, "GPSLatitude");
+                        const lon = EXIF.getTag(this, "GPSLongitude");
+                        const latRef = EXIF.getTag(this, "GPSLatitudeRef");
+                        const lonRef = EXIF.getTag(this, "GPSLongitudeRef");
+                        
+                        if (lat && lon) {
+                            let latitude = lat[0] + lat[1] / 60 + lat[2] / 3600;
+                            let longitude = lon[0] + lon[1] / 60 + lon[2] / 3600;
+                            
+                            if (latRef === "S") latitude = -latitude;
+                            if (lonRef === "W") longitude = -longitude;
+                            
+                            exifData = {
+                                latitude: latitude.toFixed(7),
+                                longitude: longitude.toFixed(7)
+                            };
+                            
+                            document.getElementById('exifLat').textContent = exifData.latitude;
+                            document.getElementById('exifLon').textContent = exifData.longitude;
+                            document.getElementById('exifInfo').classList.remove('hidden');
+                        } else {
+                            document.getElementById('exifInfo').classList.add('hidden');
+                        }
+                    });
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function usarCoordenadaExif() {
+            if (exifData) {
+                document.getElementById('latitude').value = exifData.latitude;
+                document.getElementById('longitude').value = exifData.longitude;
+            }
+        }
+        function atualizarMarcadores() {
+            Object.values(marcadores).forEach(m => {
+                try { mapa.removeLayer(m); } catch(e) {}
+            });
+            marcadores = {};
+
+            ativos.forEach(ativo => {
+                try {
+                    const lat = parseFloat(ativo.latitude);
+                    const lon = parseFloat(ativo.longitude);
+		    const filtroTipo = document.getElementById('filterTipo')?.value || 'todos';
+  		    const filtroContrato = document.getElementById('filterContrato')?.value || 'todos';
+                    const matchTipo = filtroTipo === 'todos' || ativo.tipo === filtroTipo;
+		    const matchContrato = filtroContrato === 'todos' || ativo.contrato === filtroContrato;
+
+		    if (!matchTipo || !matchContrato) return; // 👈 AQUI está o filtro
+
+                    if (!isNaN(lat) && !isNaN(lon)) {
+			const marker = L.marker([lat, lon])
+                            .bindPopup(`<div class="p-2 text-sm font-semibold">${ativo.identificacao ? 'Nº ' + escapeHtml(ativo.identificacao) + ' · ' : ''}${escapeHtml(ativo.nome)}</div>`)
+                            .addTo(mapa);
+                        
+                        marker.on('click', () => selecionarAtivo(ativo.id));
+                        marcadores[ativo.id] = marker;
+                    }
+                } catch (err) {
+                    console.error('Erro ao criar marcador:', err);
+                }
+            });
+        }
+
+        function criarNovoTipo() {
+            const nome = document.getElementById('novoTipoNome').value.trim();
+            if (!nome) {
+                mostrarToast('❌ Preencha o nome do tipo', 'error');
+                return;
+            }
+            const atributos = [];
+            document.querySelectorAll('#novosTipoAtributos [data-atributo="true"]').forEach(c => {
+                const n = c.querySelector('input')?.value.trim();
+                const t = c.querySelector('select')?.value;
+                if (n && t) {
+                    const tl = t.toLowerCase();
+                    const a = {id: Date.now().toString() + Math.random(), nome: n, tipo: tl, opcoes: []};
+                    if (tl === 'seleção') {
+                        const tx = c.querySelector('textarea');
+                        if (tx) a.opcoes = tx.value.split('\n').map(o => o.trim()).filter(o => o);
+                    }
+                    atributos.push(a);
+                }
+            });
+            const novoTipo = {id: Date.now().toString(), nome, atributos, dataCriacao: new Date().toLocaleDateString('pt-BR')};
+            tiposAtivos.push(novoTipo);
+            salvarNoBancoDados('tiposAtivos', tiposAtivos);
+            document.getElementById('novoTipoNome').value = '';
+            document.getElementById('novosTipoAtributos').innerHTML = '';
+            renderizarTiposAtivos();
+            mostrarToast(`✅ Tipo "${nome}" criado!`, 'success');
+        }
+
+        function adicionarCampoAtributo(cId) {
+            const c = document.getElementById(cId);
+            const f = document.createElement('div');
+            f.setAttribute('data-atributo', 'true');
+            f.className = 'atributo-field';
+            f.innerHTML = `<div class="grid grid-cols-3 gap-2 mb-2"><input type="text" placeholder="Nome" class="px-2 py-1 border rounded text-sm col-span-2"><select class="px-2 py-1 border rounded text-sm"><option value="texto">Texto</option><option value="número">Número</option><option value="data">Data</option><option value="seleção">Seleção</option></select></div><textarea placeholder="Opções (se seleção, uma por linha)" class="w-full px-2 py-1 border rounded text-sm" rows="2"></textarea><button type="button" onclick="this.parentElement.remove()" class="mt-1 text-red-600 text-sm font-medium">✕ Remover</button>`;
+            c.appendChild(f);
+        }
+
+        function renderizarTiposAtivos() {
+            const s1 = document.getElementById('tipo');
+            const s2 = document.getElementById('tipoUploadMultiplo');
+            const s3 = document.getElementById('editarTipo');
+            const fs = document.getElementById('filterTipo');
+            const lista = document.getElementById('listaTiposAtivos');
+            const opts = tiposAtivos.map(t => `<option value="${t.id}">${t.nome}</option>`).join('');
+            if (s1) s1.innerHTML = '<option></option>' + opts;
+            if (s2) s2.innerHTML = '<option></option>' + opts;
+            if (s3) s3.innerHTML = '<option></option>' + opts;
+            if (fs) fs.innerHTML = '<option value="todos">Todos</option>' + opts;
+            lista.innerHTML = tiposAtivos.map(t => `<div class="bg-white rounded-lg p-4 border border-slate-200"><div class="flex justify-between mb-2"><h5 class="font-semibold">${t.nome}</h5><div class="flex gap-2"><button onclick="abrirEditarTipo('${t.id}')" class="text-blue-600 hover:text-blue-800 text-sm font-medium">✏️ Editar</button><button onclick="deletarTipo('${t.id}')" class="text-red-600 hover:text-red-800 text-sm">🗑️</button></div></div><div class="space-y-1 text-sm">${t.atributos.length > 0 ? t.atributos.map(a => `<p><span class="font-medium">${a.nome}</span> <span class="text-xs text-slate-500">(${a.tipo}${a.tipo === 'seleção' && a.opcoes?.length ? ': ' + a.opcoes.join(', ') : ''})</span></p>`).join('') : '<p class="text-slate-500 text-xs">Sem atributos</p>'}</div></div>`).join('');
+        }
+
+        function deletarTipo(id) {
+            if (!confirm('Deletar este tipo?')) return;
+            tiposAtivos = tiposAtivos.filter(t => t.id !== id);
+            salvarNoBancoDados('tiposAtivos', tiposAtivos);
+            renderizarTiposAtivos();
+        }
+
+        function calcularDistancia(la1, lo1, la2, lo2) {
+            const R = 6371000;
+            const dLat = (la2 - la1) * Math.PI / 180;
+            const dLon = (lo2 - lo1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) ** 2 + Math.cos(la1 * Math.PI / 180) * Math.cos(la2 * Math.PI / 180) * Math.sin(dLon/2) ** 2;
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        function agruparFotosPorRaio(fotos, raio) {
+            const grupos = [], usadas = new Set();
+            fotos.forEach((f, i) => {
+                if (usadas.has(i)) return;
+                const g = [f];
+                usadas.add(i);
+                fotos.forEach((o, j) => {
+                    if (usadas.has(j)) return;
+                    if (calcularDistancia(parseFloat(f.latitude), parseFloat(f.longitude), parseFloat(o.latitude), parseFloat(o.longitude)) <= raio) {
+                        g.push(o);
+                        usadas.add(j);
+                    }
+                });
+                grupos.push(g);
+            });
+            return grupos;
+        }
+
+        function renderizarAtivos() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const filtro = document.getElementById('filterContrato').value;
+	    const filtroTipo = document.getElementById('filterTipo').value;
+	    const dataInicio = document.getElementById('dataInicio')?.value;
+	    const dataFim = document.getElementById('dataFim')?.value;
+            
+            const filtrados = ativos.filter(a => {
+                const matchSearch = a.nome.toLowerCase().includes(search) || a.contrato.toLowerCase().includes(search) || (a.identificacao || '').toLowerCase().includes(search);
+                const matchFiltro = filtro === 'todos' || a.contrato === filtro;
+		const matchTipo = filtroTipo === 'todos' || a.tipo === filtroTipo;
+		let matchData = true;
+
+		if (dataInicio || dataFim) {
+		    const dataBase = a.dataImplantacao || a.dataCadastro;
+
+		    if (dataBase) {
+			const d = new Date(dataBase);
+
+			if (dataInicio && d < new Date(dataInicio)) matchData = false;
+			if (dataFim && d > new Date(dataFim)) matchData = false;
+		    }
+		}
+
+		return matchSearch && matchFiltro && matchTipo && matchData;
+            });
+
+            const lista = document.getElementById('assetsList');
+            if (filtrados.length === 0) {
+                lista.innerHTML = '<p class="text-slate-500 text-center py-8">Nenhum ativo encontrado</p>';
+            } else {
+                lista.innerHTML = filtrados.map(a => `
+                    <div onclick="selecionarAtivo('${a.id}')" class="p-3 rounded-lg cursor-pointer border ${selectedAtivo?.id === a.id ? 'bg-blue-50 border-blue-300' : 'bg-slate-50 border-slate-200 hover:border-slate-300'}">
+                        <p class="font-semibold text-slate-900 text-sm">${a.identificacao ? `<span class="text-blue-700">Nº ${escapeHtml(a.identificacao)}</span> · ` : ''}${escapeHtml(a.nome)}</p>
+                        <p class="text-xs text-slate-500 mt-1">${tiposAtivos.find(t => t.id === a.tipo)?.nome}</p>
+                        <p class="text-xs text-blue-600 font-medium">${a.contrato}</p>
+                        ${a.fotosData?.length ? `<p class="text-xs text-green-600 mt-1">🖼️ ${a.fotosData.length} foto(s)</p>` : ''}
+                    </div>
+                `).join('');
+            }
+
+            document.getElementById('assetCount').textContent = `${filtrados.length} ativo${filtrados.length !== 1 ? 's' : ''} cadastrado${filtrados.length !== 1 ? 's' : ''}`;
+	    atualizarMarcadores();
+        }
+
+	function selecionarAtivo(id) {
+	    if (modoMerge && ativoMergeBase && id !== ativoMergeBase.id) {
+			const alvo = ativos.find(a => a.id === id);
+			if (alvo) abrirModalMerge(ativoMergeBase.id, alvo.id);
+			return;
+		}
+		
+		selectedAtivo = ativos.find(a => a.id === id);
+	    renderizarAtivos();
+
+	    if (!selectedAtivo) return;
+
+	    const marker = marcadores[id];
+
+	    // 🔥 reset anterior
+	    if (marcadorSelecionado) {
+		const elOld = marcadorSelecionado.getElement();
+		if (elOld) {
+		    elOld.classList.remove('marker-selecionado');
+		}
+		marcadorSelecionado.setZIndexOffset(0);
+	    }
+
+	    // 🔥 aplicar no atual
+	    if (marker) {
+		const el = marker.getElement();
+
+		if (el) {
+		    el.classList.add('marker-selecionado');
+		}
+
+		marker.setZIndexOffset(1000);
+		marcadorSelecionado = marker;
+
+		// 👉 opcional (sem mudar zoom)
+		mapa.panTo(marker.getLatLng());
+	    }
+
+	    mostrarDetalhesAtivo(selectedAtivo);
+	}
+
+        function mostrarDetalhesAtivo(a) {
+            const t = tiposAtivos.find(x => x.id === a.tipo);
+            document.getElementById('assetName').textContent = a.nome;
+            document.getElementById('assetIdent').textContent = a.identificacao || '';
+            document.getElementById('assetIdentRow').classList.toggle('hidden', !a.identificacao);
+            document.getElementById('assetObs').textContent = a.observacoes || '';
+            document.getElementById('assetObsRow').classList.toggle('hidden', !a.observacoes);
+            document.getElementById('assetType').textContent = t?.nome || 'Desconhecido';
+            document.getElementById('assetContrato').textContent = a.contrato;
+            document.getElementById('assetData').textContent = a.dataImplantacao || '—';
+            document.getElementById('assetCoord').textContent = `${a.latitude}, ${a.longitude}`;
+            if (t && t.atributos.length > 0 && a.atributos) {
+                document.getElementById('assetAtributos').classList.remove('hidden');
+                document.getElementById('assetAtributosLista').innerHTML = t.atributos.map(x => `<p><span class="font-medium">${x.nome}:</span> ${a.atributos[x.id] || '—'}</p>`).join('');
+            } else {
+                document.getElementById('assetAtributos').classList.add('hidden');
+            }
+            if (a.fotosData?.length) {
+                document.getElementById('assetFotos').classList.remove('hidden');
+                document.getElementById('fotosGaleria').innerHTML = a.fotosData.map((f, i) => `<img src="${f.thumb || f.data}" class="w-full h-20 object-cover rounded border cursor-pointer hover:opacity-80 hover:ring-2 hover:ring-blue-500 transition-all" title="${f.nome}" onclick="abrirFullscreen('${a.id}', ${i})">`).join('');
+            } else {
+                document.getElementById('assetFotos').classList.add('hidden');
+            }
+            document.getElementById('assetDetailsPanel').classList.remove('hidden');
+        }
+
+        function fecharDetalhesAtivo() {
+            document.getElementById('assetDetailsPanel').classList.add('hidden');
+        }
+
+        let editarFotosTemp = [];
+
+        function abrirEditarAtivo() {
+            if (!selectedAtivo) return;
+            editarFotosTemp = [];
+            document.getElementById('editarAtivoId').value = selectedAtivo.id;
+            document.getElementById('editarNome').value = selectedAtivo.nome;
+            document.getElementById('editarIdentificacao').value = selectedAtivo.identificacao || '';
+            document.getElementById('editarTipo').value = selectedAtivo.tipo;
+            document.getElementById('editarContrato').value = selectedAtivo.contrato;
+            document.getElementById('editarDataImplantacao').value = selectedAtivo.dataImplantacao || '';
+            document.getElementById('editarLatitude').value = selectedAtivo.latitude;
+            document.getElementById('editarLongitude').value = selectedAtivo.longitude;
+            // Mostrar fotos existentes
+            const fotosExistentes = document.getElementById('editarFotosExistentes');
+            if (selectedAtivo.fotosData?.length) {
+                fotosExistentes.innerHTML = selectedAtivo.fotosData.map(f => `<img src="${f.thumb || f.data}" class="w-full h-16 object-cover rounded border" title="${f.nome}">`).join('');
+            } else {
+                fotosExistentes.innerHTML = '<p class="text-xs text-slate-500 col-span-4">Nenhuma foto</p>';
+            }
+            document.getElementById('editarFotoPreview').innerHTML = '';
+            document.getElementById('editarFotos').value = '';
+            atualizarAtributosFormEditar();
+            openModal('modalEditarAtivo');
+        }
+
+        function atualizarAtributosForm() {
+            const tipoId = document.getElementById('tipo').value;
+            const tipo = tiposAtivos.find(t => t.id === tipoId);
+            const c = document.getElementById('atributosFormulario');
+            if (!tipo || !tipo.atributos || tipo.atributos.length === 0) {
+                c.innerHTML = '';
+                return;
+            }
+            c.innerHTML = `<h4 class="font-semibold text-slate-900 mb-3">Atributos</h4>` + tipo.atributos.map(a => {
+                const at = (a.tipo || '').toLowerCase();
+                let f = '';
+                if (at === 'texto') f = `<input type="text" name="attr_${a.id}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">`;
+                else if (at === 'número') f = `<input type="number" name="attr_${a.id}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">`;
+                else if (at === 'data') f = `<input type="date" name="attr_${a.id}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">`;
+                else if (at === 'seleção') {
+                    const opts = (a.opcoes || []).map(o => `<option value="${o}">${o}</option>`).join('');
+                    f = `<select name="attr_${a.id}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"><option></option>${opts}</select>`;
+                }
+                return `<div class="mb-3"><label class="text-sm font-medium text-slate-900 block mb-1">${a.nome}</label>${f}</div>`;
+            }).join('');
+        }
+
+        function atualizarAtributosFormEditar() {
+            const tipoId = document.getElementById('editarTipo').value;
+            const tipo = tiposAtivos.find(t => t.id === tipoId);
+            const c = document.getElementById('atributosFormularioEditar');
+            if (!tipo || !tipo.atributos || tipo.atributos.length === 0) {
+                c.innerHTML = '';
+                return;
+            }
+            c.innerHTML = `<h4 class="font-semibold text-slate-900 mb-3">Atributos</h4>` + tipo.atributos.map(a => {
+                const at = (a.tipo || '').toLowerCase();
+                const v = selectedAtivo?.atributos?.[a.id] || '';
+                let f = '';
+                if (at === 'texto') f = `<input type="text" name="attr_${a.id}" value="${v}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">`;
+                else if (at === 'número') f = `<input type="number" name="attr_${a.id}" value="${v}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">`;
+                else if (at === 'data') f = `<input type="date" name="attr_${a.id}" value="${v}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">`;
+                else if (at === 'seleção') {
+                    const opts = (a.opcoes || []).map(o => `<option value="${o}" ${o === v ? 'selected' : ''}>${o}</option>`).join('');
+                    f = `<select name="attr_${a.id}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"><option></option>${opts}</select>`;
+                }
+                return `<div class="mb-3"><label class="text-sm font-medium text-slate-900 block mb-1">${a.nome}</label>${f}</div>`;
+            }).join('');
+        }
+
+        async function salvarAtivo(e) {
+            e.preventDefault();
+            const nome = document.getElementById('nome').value.trim();
+            const identificacao = document.getElementById('identificacao').value.trim();
+            const tipo = document.getElementById('tipo').value;
+            const contrato = document.getElementById('contrato').value.trim();
+            const lat = parseFloat(document.getElementById('latitude').value);
+            const lon = parseFloat(document.getElementById('longitude').value);
+            if (!nome || !tipo || !contrato || isNaN(lat) || isNaN(lon)) {
+                mostrarToast('❌ Preencha campos obrigatórios', 'error');
+                return;
+            }
+            const attrs = {};
+            document.querySelectorAll('#atributosFormulario input, #atributosFormulario select').forEach(el => {
+                if (el.name && el.name.startsWith('attr_')) attrs[el.name.replace('attr_', '')] = el.value;
+            });
+
+            if (identificacao && identificacaoDuplicada(identificacao, contrato, null) &&
+                !confirm(`Já existe um ativo com a identificação "${identificacao}" neste contrato. Cadastrar mesmo assim?`)) return;
+
+            // Converter fotos para base64
+            const fotosData = [];
+            for (const f of fotosTemp) {
+                const base64 = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = (ev) => resolve(ev.target.result);
+                    reader.readAsDataURL(f);
+                });
+                fotosData.push({ id: Date.now().toString() + Math.random(), data: base64, nome: f.name });
+            }
+
+            ativos.push({
+                id: Date.now().toString(),
+                nome,
+                identificacao,
+                tipo,
+                contrato,
+                latitude: lat.toFixed(7),
+                longitude: lon.toFixed(7),
+                dataImplantacao: document.getElementById('dataImplantacao').value,
+                fotosData: fotosData,
+                atributos: attrs,
+                dataCadastro: new Date().toLocaleDateString('pt-BR')
+            });
+            salvarNoBancoDados('ativos', ativos);
+            closeModal('modalNovoAtivo');
+            renderizarAtivos();
+            atualizarMarcadores();
+            document.getElementById('formNovoAtivo').reset();
+            fotosTemp = [];
+            mostrarToast('✅ Ativo criado!', 'success');
+        }
+
+        async function salvarEditarAtivo(e) {
+            e.preventDefault();
+            const id = document.getElementById('editarAtivoId').value;
+            const nome = document.getElementById('editarNome').value.trim();
+            const identificacao = document.getElementById('editarIdentificacao').value.trim();
+            const tipo = document.getElementById('editarTipo').value;
+            const contrato = document.getElementById('editarContrato').value.trim();
+            const lat = parseFloat(document.getElementById('editarLatitude').value);
+            const lon = parseFloat(document.getElementById('editarLongitude').value);
+            if (!nome || !tipo || !contrato || isNaN(lat) || isNaN(lon)) {
+                mostrarToast('❌ Preencha campos', 'error');
+                return;
+            }
+            const attrs = {};
+            document.querySelectorAll('#atributosFormularioEditar input, #atributosFormularioEditar select').forEach(el => {
+                if (el.name && el.name.startsWith('attr_')) attrs[el.name.replace('attr_', '')] = el.value;
+            });
+
+            if (identificacao && identificacaoDuplicada(identificacao, contrato, id) &&
+                !confirm(`Já existe outro ativo com a identificação "${identificacao}" neste contrato. Salvar mesmo assim?`)) return;
+
+            // Converter novas fotos para base64
+            const novasFotos = [];
+            for (const f of editarFotosTemp) {
+                const base64 = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = (ev) => resolve(ev.target.result);
+                    reader.readAsDataURL(f);
+                });
+                novasFotos.push({ id: Date.now().toString() + Math.random(), data: base64, nome: f.name });
+            }
+
+            const idx = ativos.findIndex(a => a.id === id);
+            if (idx !== -1) {
+                const fotosExistentes = ativos[idx].fotosData || [];
+                const todasFotos = [...fotosExistentes, ...novasFotos];
+                ativos[idx] = {...ativos[idx], nome, identificacao, tipo, contrato, latitude: lat.toFixed(7), longitude: lon.toFixed(7), dataImplantacao: document.getElementById('editarDataImplantacao').value, atributos: attrs, fotosData: todasFotos};
+                salvarNoBancoDados('ativos', ativos);
+                selectedAtivo = ativos[idx];
+                mostrarDetalhesAtivo(selectedAtivo);
+                closeModal('modalEditarAtivo');
+                renderizarAtivos();
+                atualizarMarcadores();
+                editarFotosTemp = [];
+                mostrarToast('✅ Ativo atualizado!', 'success');
+            }
+        }
+
+        function deletarAtivoSelecionado() {
+            if (!selectedAtivo || !confirm('Deletar?')) return;
+            ativos = ativos.filter(a => a.id !== selectedAtivo.id);
+            salvarNoBancoDados('ativos', ativos);
+            selectedAtivo = null;
+            fecharDetalhesAtivo();
+            renderizarAtivos();
+            atualizarMarcadores();
+        }
+
+        function renderizarFotoPreview() {
+            const preview = document.getElementById('fotoPreview');
+            preview.innerHTML = fotosTemp.map((f, i) => `
+                <div class="relative">
+                    <img src="${URL.createObjectURL(f)}" alt="foto" class="w-full h-full object-cover rounded border">
+                </div>
+            `).join('');
+        }
+
+        function renderizarContratos() {
+            const s = document.getElementById('contrato');
+            const fs = document.getElementById('filterContrato');
+            const sm = document.getElementById('contratoMultiplos');
+            const se = document.getElementById('editarContrato');
+            const opts = contratos.map(c => `<option value="${c}">${c}</option>`).join('');
+            if (s) s.innerHTML = '<option></option>' + opts;
+            if (fs) fs.innerHTML = '<option value="todos">Todos</option>' + opts;
+            if (sm) sm.innerHTML = '<option></option>' + opts;
+            if (se) se.innerHTML = '<option></option>' + opts;
+            const lista = document.getElementById('listaContratos');
+            lista.innerHTML = contratos.map(c => `<div class="flex justify-between p-3 bg-slate-50 rounded-lg border"><span>${c}</span><button onclick="deletarContrato('${c}')" class="text-red-600 text-sm">🗑️</button></div>`).join('');
+        }
+
+        function adicionarContrato() {
+            const nome = document.getElementById('novoContratoInput').value.trim();
+            if (!nome || contratos.includes(nome)) {
+                mostrarToast('❌ Nome inválido', 'error');
+                return;
+            }
+            contratos.push(nome);
+            salvarNoBancoDados('contratos', contratos);
+            document.getElementById('novoContratoInput').value = '';
+            renderizarContratos();
+        }
+
+        function deletarContrato(nome) {
+            if (ativos.some(a => a.contrato === nome)) {
+                mostrarToast('❌ Contrato com ativos', 'error');
+                return;
+            }
+            if (!confirm(`Deletar "${nome}"?`)) return;
+            contratos = contratos.filter(c => c !== nome);
+            salvarNoBancoDados('contratos', contratos);
+            renderizarContratos();
+        }
+
+        function atualizarDashboard() {
+            document.getElementById('dashTotalAtivos').textContent = ativos.length;
+            document.getElementById('dashTotalContratos').textContent = contratos.length;
+            document.getElementById('dashTotalTipos').textContent = tiposAtivos.length;
+            document.getElementById('dashEspacoUsado').textContent = estimarTamanhoMB() + ' MB';
+            const apc = {}, apt = {};
+            ativos.forEach(a => {
+                apc[a.contrato] = (apc[a.contrato] || 0) + 1;
+                const t = tiposAtivos.find(x => x.id === a.tipo);
+                const nt = t?.nome || 'Desconhecido';
+                apt[nt] = (apt[nt] || 0) + 1;
+            });
+            if (charts.contratos) charts.contratos.destroy();
+            charts.contratos = new Chart(document.getElementById('chartContratos').getContext('2d'), {
+                type: 'bar',
+                data: {labels: Object.keys(apc), datasets: [{label: 'Ativos', data: Object.values(apc), backgroundColor: ['#3b82f6', '#22c55e', '#a855f7', '#f97316', '#ec4899', '#14b8a6', '#eab308'], borderColor: ['#2563eb', '#16a34a', '#9333ea', '#ea580c', '#db2777', '#0d9488', '#ca8a04'], borderWidth: 2, borderRadius: 8}]},
+                options: {responsive: true, maintainAspectRatio: true, plugins: {legend: {display: false}, title: {display: false}}, scales: {y: {beginAtZero: true, ticks: {stepSize: 1, font: {size: 12}}, grid: {color: '#e2e8f0'}}, x: {ticks: {font: {size: 11}}, grid: {display: false}}}}
+            });
+            if (charts.tipos) charts.tipos.destroy();
+            charts.tipos = new Chart(document.getElementById('chartTipos').getContext('2d'), {
+                type: 'doughnut',
+                data: {labels: Object.keys(apt), datasets: [{data: Object.values(apt), backgroundColor: ['#3b82f6', '#22c55e', '#a855f7', '#f97316', '#ec4899', '#14b8a6', '#eab308'], borderColor: '#ffffff', borderWidth: 3, hoverOffset: 8}]},
+                options: {responsive: true, maintainAspectRatio: true, cutout: '55%', plugins: {legend: {position: 'bottom', labels: {padding: 16, usePointStyle: true, pointStyleWidth: 10, font: {size: 12}}}}}
+            });
+        }
+
+        function setupEventListeners() {
+            document.getElementById('btnNovoAtivo').addEventListener('click', () => openModal('modalNovoAtivo'));
+            document.getElementById('btnImportarFotosKml').addEventListener('click', abrirModalImportacao);
+            document.getElementById('btnContratos').addEventListener('click', () => openModal('modalContratos'));
+            document.getElementById('btnTiposAtivos').addEventListener('click', () => openModal('modalTiposAtivos'));
+            document.getElementById('btnDashboard').addEventListener('click', () => {
+                openModal('modalDashboard');
+                setTimeout(atualizarDashboard, 100);
+            });
+            document.getElementById('formNovoAtivo').addEventListener('submit', salvarAtivo);
+            document.getElementById('formEditarAtivo').addEventListener('submit', salvarEditarAtivo);
+            document.getElementById('searchInput').addEventListener('input', renderizarAtivos);
+            document.getElementById('filterContrato').addEventListener('change', renderizarAtivos);
+            document.getElementById('filterTipo').addEventListener('change', renderizarAtivos);
+            
+            // A troca de mapa-base é controlada pelo seletor visual sobre o mapa.
+
+            document.getElementById('fotosUploadMultiplos').addEventListener('change', e => processarFotosMultiplas(e.target.files));
+            document.getElementById('raioAgrupamento').addEventListener('input', e => {
+                document.getElementById('raioValor').textContent = e.target.value;
+                reavaliarImportacao();
+            });
+
+            // Evento para seleção de coordenadas
+            document.getElementById('btnSelecionarCoord').addEventListener('click', () => {
+                modoSelecaoAtivo = !modoSelecaoAtivo;
+                const btn = document.getElementById('btnSelecionarCoord');
+                const info = document.getElementById('modoSelecaoInfo');
+                if (modoSelecaoAtivo) {
+                    btn.classList.remove('bg-amber-500', 'hover:bg-amber-600');
+                    btn.classList.add('bg-green-600', 'hover:bg-green-700');
+                    btn.innerHTML = '<span>✓</span> Clique no mapa...';
+                    info.classList.remove('hidden');
+                    mapa.dragging.disable();
+                } else {
+                    btn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                    btn.classList.add('bg-amber-500', 'hover:bg-amber-600');
+                    btn.innerHTML = '<span>📍</span> Selecionar no mapa';
+                    info.classList.add('hidden');
+                    mapa.dragging.enable();
+                }
+            });
+
+            // Evento para upload de fotos com EXIF
+            document.getElementById('fotos').addEventListener('change', (e) => {
+                fotosTemp = Array.from(e.target.files);
+                renderizarFotoPreview();
+                if (fotosTemp.length > 0) {
+                    extrairExifDaFoto(fotosTemp[0]);
+                }
+            });
+
+            // Evento para upload de fotos na edição
+            document.getElementById('editarFotos').addEventListener('change', (e) => {
+                editarFotosTemp = Array.from(e.target.files);
+                const preview = document.getElementById('editarFotoPreview');
+                preview.innerHTML = editarFotosTemp.map(f => `<img src="${URL.createObjectURL(f)}" class="w-full h-16 object-cover rounded border">`).join('');
+            });
+
+            // Importação unificada (fotos + KML) e merge
+            document.getElementById('arquivoKml')?.addEventListener('change', e => lerArquivoKml(e.target.files[0]));
+            document.getElementById('tipoUploadMultiplo')?.addEventListener('change', renderizarMapeamentoKml);
+            ['contratoMultiplos', 'tipoUploadMultiplo', 'kmlIdentModo', 'impCriarPontosSemFoto', 'impCriarFotosSemPonto', 'impUsarCadastrados', 'impFiltroContrato', 'impFiltroTipo', 'impFiltroSemFoto'].forEach(id =>
+                document.getElementById(id)?.addEventListener('change', reavaliarImportacao));
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape' && !document.getElementById('streetViewModal').classList.contains('hidden')) fecharStreetView();
+                else if (e.key === 'Escape' && modoMerge) cancelarMerge();
+            });
+        }
+
+                // ========== IDENTIFICAÇÃO DO POSTE + IMPORTAÇÃO DE KML/KMZ ==========
+        let kmlPontos = [];
+        let kmlArquivoNome = '';
+        let kmlCampos = [];
+        let kmlMapeamento = {};
+        let kmlStats = { ignorados: 0, invalidos: 0, total: 0 };
+
+        // Escapa texto de origem externa (ex.: nomes vindos de um KML) antes de usar em innerHTML
+        function escapeHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        // "03" e "3" são tratados como o mesmo número de poste
+        function normalizarIdent(s) {
+            const t = String(s ?? '').trim().toLowerCase();
+            return /^\d+$/.test(t) ? String(parseInt(t, 10)) : t;
+        }
+
+        function identificacaoDuplicada(ident, contrato, ignorarId) {
+            const alvo = normalizarIdent(ident);
+            const ignorar = Array.isArray(ignorarId) ? ignorarId : [ignorarId];
+            return ativos.some(a => !ignorar.includes(a.id) && a.contrato === contrato &&
+                a.identificacao && normalizarIdent(a.identificacao) === alvo);
+        }
+
+        function lerArquivoComo(file, tipo) {
+            return new Promise((resolve, reject) => {
+                const r = new FileReader();
+                r.onload = () => resolve(r.result);
+                r.onerror = () => reject(new Error('Não foi possível ler o arquivo.'));
+                tipo === 'buffer' ? r.readAsArrayBuffer(file) : tipo === 'dataurl' ? r.readAsDataURL(file) : r.readAsText(file);
+            });
+        }
+
+        // Extrai o número do poste do nome do ponto. Ex.: "03 - 12/600" -> "03"; "163 12/600" -> "163"; "PT-045 xx" -> "PT-045"
+        function extrairIdentificacao(nome, modo) {
+            if (modo === 'nenhum') return '';
+            if (modo === 'nome') return String(nome || '').trim();
+            const m = String(nome || '').match(/^\s*([A-Za-z]{0,4}[-_ ]?\d+[A-Za-z]?)(?=$|[\s\-–—:_/.,;])/);
+            return m ? m[1].trim() : '';
+        }
+
+        function parseKml(texto) {
+            const doc = new DOMParser().parseFromString(texto, 'application/xml');
+            if (doc.getElementsByTagName('parsererror').length) {
+                throw new Error('Arquivo KML inválido (XML mal formado).');
+            }
+            const filho = (el, tag) => Array.from(el.children).find(c => c.localName === tag);
+            const pms = Array.from(doc.getElementsByTagNameNS('*', 'Placemark'));
+            const pontos = [];
+            let ignorados = 0, invalidos = 0;
+
+            pms.forEach(pm => {
+                const pt = pm.getElementsByTagNameNS('*', 'Point')[0];
+                if (!pt) { ignorados++; return; }   // linha, polígono etc.
+                const nome = (filho(pm, 'name')?.textContent || '').trim();
+                const descricao = (filho(pm, 'description')?.textContent || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+                const coords = (pt.getElementsByTagNameNS('*', 'coordinates')[0]?.textContent || '').trim().split(/\s+/)[0].split(',');
+                const lon = parseFloat(coords[0]), lat = parseFloat(coords[1]);   // KML usa lon,lat
+                if (!isFinite(lat) || !isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) { invalidos++; return; }
+                const quando = pm.getElementsByTagNameNS('*', 'when')[0]?.textContent || pm.getElementsByTagNameNS('*', 'begin')[0]?.textContent || '';
+                const dm = quando.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                const dados = {};
+                // KML padrão: ExtendedData/Data/value e SchemaData/SimpleData.
+                Array.from(pm.getElementsByTagNameNS('*', 'Data')).forEach(no => {
+                    const chave = no.getAttribute('name');
+                    const valor = no.getElementsByTagNameNS('*', 'value')[0]?.textContent ?? '';
+                    if (chave) dados[chave] = valor.trim();
+                });
+                Array.from(pm.getElementsByTagNameNS('*', 'SimpleData')).forEach(no => {
+                    const chave = no.getAttribute('name');
+                    if (chave) dados[chave] = (no.textContent || '').trim();
+                });
+                pontos.push({ nome: nome || `Ponto ${pontos.length + 1}`, descricao, lat, lon, data: dm ? `${dm[1]}-${dm[2]}-${dm[3]}` : '', dados });
+            });
+            return { pontos, ignorados, invalidos, total: pms.length };
+        }
+
+
+        function normalizarChaveMapeamento(v) {
+            return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        }
+
+        function obterDestinosMapeamento() {
+            const tipoId = document.getElementById('tipoUploadMultiplo')?.value;
+            const tipo = tiposAtivos.find(t => t.id === tipoId);
+            const destinos = [
+                { id: 'nome', nome: 'Nome do ativo' },
+                { id: 'identificacao', nome: 'Identificação / Nº' },
+                { id: 'dataImplantacao', nome: 'Data de implantação' },
+                { id: 'observacoes', nome: 'Observações' }
+            ];
+            (tipo?.atributos || []).forEach(a => destinos.push({ id: `atributo:${a.id}`, nome: `Atributo: ${a.nome}` }));
+            return destinos;
+        }
+
+        function sugerirDestinoKml(campo, destinos) {
+            const c = normalizarChaveMapeamento(campo);
+            const aliases = {
+                nome: ['nome','name','descricao','description','ativo'],
+                identificacao: ['identificacao','numero','num','poste','idposte','codigo','cod'],
+                dataImplantacao: ['data','datainstalacao','datainstalacao','dataimplantacao','instalacao'],
+                observacoes: ['observacao','observacoes','comentario','comments','description','descricao']
+            };
+            for (const d of destinos) {
+                const nomeDestino = normalizarChaveMapeamento(d.nome.replace(/^Atributo: /,''));
+                if (c === normalizarChaveMapeamento(d.id) || c === nomeDestino) return d.id;
+                if (aliases[d.id]?.includes(c)) return d.id;
+            }
+            return '';
+        }
+
+        function renderizarMapeamentoKml() {
+            const box = document.getElementById('kmlMapeamentoAtributos');
+            const lista = document.getElementById('kmlMapeamentoLista');
+            if (!kmlPontos.length || !kmlCampos.length) { box.classList.add('hidden'); lista.innerHTML = ''; return; }
+            const destinos = obterDestinosMapeamento();
+            // Sugestões automáticas apenas na primeira montagem ou quando o tipo muda.
+            kmlCampos.forEach(c => {
+                if (!(c in kmlMapeamento)) kmlMapeamento[c] = sugerirDestinoKml(c, destinos);
+            });
+            document.getElementById('kmlQtdCampos').textContent = `${kmlCampos.length} campo(s) detectado(s)`;
+            lista.innerHTML = kmlCampos.map((campo, i) => {
+                const opcoes = ['<option value="">— Não importar —</option>'].concat(destinos.map(d => `<option value="${escapeHtml(d.id)}" ${kmlMapeamento[campo] === d.id ? 'selected' : ''}>${escapeHtml(d.nome)}</option>`)).join('');
+                const amostra = kmlPontos.find(p => p.dados && p.dados[campo] !== undefined)?.dados[campo] || '';
+                return `<div class="grid grid-cols-1 md:grid-cols-2 gap-2 items-center bg-white rounded-lg border border-amber-100 p-2">
+                    <div class="min-w-0"><div class="text-sm font-semibold text-slate-800 break-words">${escapeHtml(campo)}</div><div class="text-xs text-slate-500 truncate" title="${escapeHtml(amostra)}">Exemplo: ${escapeHtml(amostra || '—')}</div></div>
+                    <select data-kml-campo="${escapeHtml(campo)}" class="kml-mapeamento-select w-full px-2 py-2 border border-slate-300 rounded-lg text-sm">${opcoes}</select>
+                </div>`;
+            }).join('');
+            lista.querySelectorAll('.kml-mapeamento-select').forEach(sel => sel.addEventListener('change', e => {
+                kmlMapeamento[e.target.dataset.kmlCampo] = e.target.value;
+            }));
+            box.classList.remove('hidden');
+        }
+
+        function obterAtributosMapeadosKml(ponto) {
+            const attrs = {};
+            Object.entries(kmlMapeamento).forEach(([origem, destino]) => {
+                const valor = ponto?.dados?.[origem];
+                if (!destino || valor === undefined || valor === null || String(valor).trim() === '') return;
+                if (destino.startsWith('atributo:')) attrs[destino.slice(9)] = String(valor).trim();
+                else attrs[destino] = String(valor).trim();
+            });
+            return attrs;
+        }
+
+        // ========== IMPORTAÇÃO UNIFICADA: FOTOS + KML/KMZ (+ ativos já cadastrados) ==========
+        // Fotos são lidas UMA POR VEZ e nunca ficam inteiras na memória durante a prévia: guardamos só o
+        // arquivo (referência), o GPS/data (lidos do cabeçalho do JPEG) e uma miniatura de ~240 px.
+        // A foto é redimensionada/codificada apenas ao confirmar a importação.
+        let planoImportacao = null;
+        let tokenLeitura = 0;          // invalida leitura/importação em andamento (modal fechado, nova seleção)
+        let importandoAgora = false;
+        const EXIF_BYTES = 262144;     // o EXIF fica no início do JPEG (APP1 ≤ 64 KB)
+        const MINIATURA_PX = 240;
+        const QUALIDADE_JPEG = 0.82;
+
+        const esperarUi = () => new Promise(r => setTimeout(r, 0));
+
+        function mostrarProgresso(texto, pct) {
+            const box = document.getElementById('impProgresso');
+            box.classList.remove('hidden');
+            document.getElementById('impProgressoTexto').textContent = texto;
+            document.getElementById('impProgressoBarra').style.width = Math.max(0, Math.min(100, pct)) + '%';
+        }
+        function esconderProgresso() { document.getElementById('impProgresso').classList.add('hidden'); }
+
+        function fecharModalImportacao() {
+            tokenLeitura++;            // interrompe leitura/processamento em andamento
+            // Registra um histórico leve (sem duplicar o conteúdo das fotos) para permitir desfazer esta importação.
+            const historico = obterHistoricoImportacoes();
+            historico.unshift({
+                id: loteImportacaoId, data: new Date().toISOString(), arquivo: kmlArquivoNome || 'Importação de fotos',
+                criados: criados, atualizados: atualizados, fotos: fotosAnexadas,
+                idsCriados: Array.from(idsCriados), anteriores: Array.from(desfazer.entries()).map(([id, ant]) => ({ id, ...ant }))
+            });
+            salvarHistoricoImportacoes(historico.slice(0, 30));
+            importandoAgora = false;
+            esconderProgresso();
+            closeModal('modalImportacao');
+        }
+
+        function acharAtivoPorIdent(ident, contrato) {
+            const alvo = normalizarIdent(ident);
+            return ativos.find(a => a.contrato === contrato && a.identificacao && normalizarIdent(a.identificacao) === alvo);
+        }
+
+        // Define identificação e situação (novo / existente / repetido) de cada ponto do KML
+        function avaliarPontosKml(pontos, contrato, modo) {
+            const vistos = new Set();
+            pontos.forEach(p => {
+                p.ident = extrairIdentificacao(p.nome, modo);
+                p.alvoExistenteId = null;
+                let situacao = 'novo';
+                if (contrato) {
+                    const ex = p.ident
+                        ? acharAtivoPorIdent(p.ident, contrato)
+                        : ativos.find(a => a.contrato === contrato && a.nome === p.nome &&
+                              calcularDistancia(parseFloat(a.latitude), parseFloat(a.longitude), p.lat, p.lon) < 2);
+                    if (ex) { situacao = 'existente'; p.alvoExistenteId = ex.id; }
+                }
+                if (situacao === 'novo' && p.ident) {
+                    const chave = normalizarIdent(p.ident);
+                    if (vistos.has(chave)) situacao = 'repetido';
+                    vistos.add(chave);
+                }
+                p.situacao = situacao;
+            });
+        }
+
+        // ---- identidade de foto (nome + tamanho do arquivo original): evita importar a mesma foto duas vezes
+        function indiceFotosCadastradas() {
+            const idx = new Map();   // nome -> [{ tam, aprox }]
+            ativos.forEach(a => (a.fotosData || []).forEach(x => {
+                const nome = x.origNome || x.nome;
+                let e;
+                if (x.origTamanho != null) e = { tam: x.origTamanho, aprox: false };
+                else if (x.data) {   // foto antiga (original em base64): estima o tamanho em bytes
+                    const i = x.data.indexOf(',');
+                    e = { tam: Math.floor((x.data.length - i - 1) * 3 / 4), aprox: true };
+                } else return;
+                if (!idx.has(nome)) idx.set(nome, []);
+                idx.get(nome).push(e);
+            }));
+            return idx;
+        }
+        function fotoJaCadastrada(idx, nome, tamanho) {
+            return (idx.get(nome) || []).some(e => e.aprox ? Math.abs(e.tam - tamanho) <= 2 : e.tam === tamanho);
+        }
+
+        // Ativos já cadastrados que podem receber fotos, segundo os filtros do modal
+        function ativosElegiveis(cfg) {
+            if (!cfg.usarCadastrados) return [];
+            const fc = cfg.filtroContrato === '__mesmo__' ? (cfg.contrato || 'todos') : cfg.filtroContrato;
+            return ativos.filter(a =>
+                !coordSemGps(a) && isFinite(parseFloat(a.latitude)) && isFinite(parseFloat(a.longitude)) &&
+                (fc === 'todos' || a.contrato === fc) &&
+                (cfg.filtroTipo === 'todos' || a.tipo === cfg.filtroTipo) &&
+                (!cfg.filtroSemFoto || !(a.fotosData || []).length));
+        }
+
+        // Decide o que será criado/atualizado.
+        // cfg: { fotos, pontos, raio, cadastrados, criarPontosSemFoto, criarFotosSemPonto }
+        function calcularPlano(cfg) {
+            const { pontos, raio } = cfg;
+            const idx = indiceFotosCadastradas();
+            const fotos = cfg.fotos.filter(f => !fotoJaCadastrada(idx, f.arquivo, f.tamanho));
+            const jaCadastradas = cfg.fotos.length - fotos.length;
+
+            // ativos que já são alvo de um ponto "existente" do KML não entram duas vezes como candidatos
+            const jaPorKml = new Set(pontos.filter(p => p.situacao === 'existente').map(p => p.alvoExistenteId));
+            const cadastrados = (cfg.cadastrados || []).filter(a => !jaPorKml.has(a.id));
+            const candidatos = [
+                ...pontos.filter(p => p.situacao !== 'repetido').map(p => ({ ref: p, lat: p.lat, lon: p.lon })),
+                ...cadastrados.map(a => ({ ref: a, lat: parseFloat(a.latitude), lon: parseFloat(a.longitude) }))
+            ];
+
+            const lig = new Map();   // ponto-do-KML | ativo -> [{ foto, dist }]
+            const semPonto = [];
+            fotos.forEach(f => {
+                let melhor = null, dist = Infinity;
+                if (f.temGps) {
+                    const la = parseFloat(f.latitude), lo = parseFloat(f.longitude);
+                    candidatos.forEach(c => {
+                        const d = calcularDistancia(la, lo, c.lat, c.lon);
+                        if (d < dist) { dist = d; melhor = c; }
+                    });
+                }
+                if (melhor && dist <= raio) {
+                    if (!lig.has(melhor.ref)) lig.set(melhor.ref, []);
+                    lig.get(melhor.ref).push({ foto: f, dist });
+                } else {
+                    semPonto.push(f);
+                }
+            });
+
+            const itens = [];
+            pontos.forEach(p => {
+                const l = lig.get(p) || [];
+                const fotosP = l.map(x => x.foto);
+                const distMax = l.length ? Math.max(...l.map(x => x.dist)) : null;
+                const base = { ponto: p, fotos: fotosP, distMax };
+                if (p.situacao === 'repetido') {
+                    itens.push({ ...base, acao: 'ignorar', motivo: 'Repetido no arquivo', origem: 'KML', fotos: [], distMax: null });
+                } else if (p.situacao === 'existente') {
+                    if (fotosP.length) itens.push({ ...base, acao: 'atualizar', origem: 'KML + Fotos', alvoId: p.alvoExistenteId });
+                    else itens.push({ ...base, acao: 'ignorar', motivo: 'Já cadastrado', origem: 'KML', fotos: [], distMax: null });
+                } else if (fotosP.length || cfg.criarPontosSemFoto) {
+                    itens.push({ ...base, acao: 'criar', origem: fotosP.length ? 'KML + Fotos' : 'KML' });
+                } else {
+                    itens.push({ ...base, acao: 'ignorar', motivo: 'Sem foto no raio', origem: 'KML', fotos: [], distMax: null });
+                }
+            });
+            // ativos já cadastrados que receberam fotos
+            cadastrados.forEach(a => {
+                const l = lig.get(a);
+                if (!l) return;
+                itens.push({ acao: 'atualizar', origem: 'Cadastrado', ponto: null, ativoAlvo: a, alvoId: a.id,
+                             fotos: l.map(x => x.foto), distMax: Math.max(...l.map(x => x.dist)) });
+            });
+
+            // fotos sem destino: as com GPS se agrupam entre si pelo raio; sem GPS = um ativo por foto
+            const comGps = semPonto.filter(f => f.temGps), semGps = semPonto.filter(f => !f.temGps);
+            [...agruparFotosPorRaio(comGps, raio).map(g => ({ fotos: g, semGps: false })),
+             ...semGps.map(f => ({ fotos: [f], semGps: true }))].forEach(g => {
+                itens.push({ acao: cfg.criarFotosSemPonto ? 'criar' : 'ignorar', motivo: 'Sem destino no raio',
+                             origem: 'Fotos', ponto: null, fotos: g.fotos, semGps: g.semGps, distMax: null });
+            });
+
+            let assocKml = 0, assocCad = 0;
+            lig.forEach((l, ref) => { if (cadastrados.includes(ref)) assocCad += l.length; else assocKml += l.length; });
+            return { itens, totalFotos: fotos.length, fotosAssociadas: assocKml + assocCad, fotosAssociadasKml: assocKml,
+                     fotosAssociadasCadastrados: assocCad, fotosSemPonto: semPonto.length, jaCadastradas };
+        }
+
+        function lerConfigImportacao() {
+            const el = id => document.getElementById(id);
+            const temKml = kmlPontos.length > 0;
+            const usar = fotosParaProcessar.length > 0 && el('impUsarCadastrados').checked;
+            return {
+                tipo: el('tipoUploadMultiplo').value,
+                contrato: el('contratoMultiplos').value,
+                raio: parseInt(el('raioAgrupamento').value) || 0,
+                modoIdent: el('kmlIdentModo').value,
+                dataPadrao: el('kmlData').value,
+                maxPx: parseInt(el('impQualidade').value),
+                usarCadastrados: usar,
+                filtroContrato: el('impFiltroContrato').value,
+                filtroTipo: el('impFiltroTipo').value,
+                filtroSemFoto: el('impFiltroSemFoto').checked,
+                criarPontosSemFoto: fotosParaProcessar.length === 0 || el('impCriarPontosSemFoto').checked,
+                criarFotosSemPonto: !(temKml || usar) || el('impCriarFotosSemPonto').checked
+            };
+        }
+
+        function abrirModalImportacao() {
+            tokenLeitura++;
+            importandoAgora = false;
+            fotosParaProcessar = [];
+            kmlPontos = [];
+            kmlArquivoNome = '';
+            kmlCampos = []; kmlMapeamento = {};
+            document.getElementById('kmlMapeamentoAtributos')?.classList.add('hidden');
+            document.getElementById('kmlMapeamentoLista').innerHTML = '';
+            planoImportacao = null;
+            const el = id => document.getElementById(id);
+            el('fotosUploadMultiplos').value = '';
+            el('arquivoKml').value = '';
+            el('impFiltroContrato').innerHTML = '<option value="__mesmo__">Mesmo contrato escolhido acima</option><option value="todos">Todos os contratos</option>' +
+                contratos.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+            el('impFiltroTipo').innerHTML = '<option value="todos">Todos os tipos</option>' +
+                tiposAtivos.map(t => `<option value="${t.id}">${escapeHtml(t.nome)}</option>`).join('');
+            el('impUsarCadastrados').checked = false;
+            el('impFiltroSemFoto').checked = false;
+            esconderProgresso();
+            reavaliarImportacao();
+            openModal('modalImportacao');
+        }
+
+        // ---------------- leitura de fotos (leve) ----------------
+        async function lerExifDoArquivo(file) {
+            const r = { latitude: '-15.7942', longitude: '-47.8822', temGps: false,
+                        dataImplantacao: new Date().toISOString().split('T')[0], temData: false };
+            try {
+                const buf = await lerArquivoComo(file.slice(0, EXIF_BYTES), 'buffer');
+                const tags = EXIF.readFromBinaryFile(buf);   // false se não houver EXIF; lança em arquivo truncado
+                if (tags) {
+                    const lat = tags.GPSLatitude, lon = tags.GPSLongitude;
+                    if (lat && lon && lat.length >= 3 && lon.length >= 3) {
+                        let la = Number(lat[0]) + Number(lat[1]) / 60 + Number(lat[2]) / 3600;
+                        let lo = Number(lon[0]) + Number(lon[1]) / 60 + Number(lon[2]) / 3600;
+                        if (tags.GPSLatitudeRef === 'S') la = -la;
+                        if (tags.GPSLongitudeRef === 'W') lo = -lo;
+                        if (isFinite(la) && isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0)) {
+                            r.latitude = la.toFixed(7); r.longitude = lo.toFixed(7); r.temGps = true;
+                        }
+                    }
+                    const dt = tags.DateTimeOriginal || tags.DateTimeDigitized || tags.DateTime;
+                    const m = dt && String(dt).match(/^(\d{4}):(\d{2}):(\d{2})/);
+                    if (m && m[1] !== '0000') { r.dataImplantacao = `${m[1]}-${m[2]}-${m[3]}`; r.temData = true; }
+                }
+            } catch (e) { /* sem EXIF utilizável: segue como foto sem GPS */ }
+            return r;
+        }
+
+        // Desenha o bitmap reduzido (lado maior <= maxLado) e devolve um JPEG em data URL
+        function jpegDoBitmap(bmp, maxLado, qualidade) {
+            const escala = Math.min(1, maxLado / Math.max(bmp.width, bmp.height));
+            const w = Math.max(1, Math.round(bmp.width * escala)), h = Math.max(1, Math.round(bmp.height * escala));
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);   // PNG com transparência não vira preto
+            ctx.drawImage(bmp, 0, 0, w, h);
+            const dataUrl = c.toDataURL('image/jpeg', qualidade);
+            c.width = 0; c.height = 0;                          // libera a memória do canvas
+            return { dataUrl, w, h };
+        }
+
+        async function criarMiniatura(file) {
+            const bmp = await createImageBitmap(file, { resizeWidth: MINIATURA_PX, resizeQuality: 'medium' });
+            try { return jpegDoBitmap(bmp, MINIATURA_PX, 0.7).dataUrl; }
+            finally { if (bmp.close) bmp.close(); }
+        }
+
+        async function processarFotosMultiplas(files) {
+            if (!files || !files.length) return;
+            const meu = ++tokenLeitura;
+            const lista = Array.from(files);
+            const resultado = [];
+            let falhas = 0;
+            document.getElementById('btnConfirmarImportacao').disabled = true;
+            for (let i = 0; i < lista.length; i++) {
+                if (meu !== tokenLeitura) return;   // modal fechado ou nova seleção: para sem deixar rastro
+                const f = lista[i];
+                mostrarProgresso(`📷 Lendo fotos… ${i + 1}/${lista.length}`, (i / lista.length) * 100);
+                try {
+                    const exif = await lerExifDoArquivo(f);
+                    const thumb = await criarMiniatura(f);   // falha aqui = o navegador não consegue abrir a imagem
+                    resultado.push({ id: `${Date.now()}_${i}`, arquivo: f.name, nomeArquivo: f.name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ').trim(),
+                                     arquivoRef: f, tamanho: f.size, thumb, ...exif });
+                } catch (e) { falhas++; }
+                if (i % 4 === 3) await esperarUi();      // devolve o controle ao navegador (atualiza a barra)
+            }
+            if (meu !== tokenLeitura) return;
+            fotosParaProcessar = resultado;
+            esconderProgresso();
+            if (falhas) mostrarToast(`⚠️ ${falhas} arquivo(s) não puderam ser lidos como imagem`, 'error');
+            reavaliarImportacao();
+        }
+
+        // Prepara a foto para gravar: reduz (ou mantém, se já for pequena) e guarda miniatura + identidade do original
+        async function prepararFotoParaSalvar(f, maxPx) {
+            const file = f.arquivoRef;
+            let data;
+            if (maxPx === 0) {
+                data = await lerArquivoComo(file, 'dataurl');
+            } else {
+                const bmp = await createImageBitmap(file);
+                try {
+                    if (Math.max(bmp.width, bmp.height) <= maxPx && file.size <= 1.5 * 1024 * 1024 && /jpe?g/i.test(file.type)) {
+                        data = await lerArquivoComo(file, 'dataurl');   // já é pequena: mantém o original                    } else {
+                        data = jpegDoBitmap(bmp, maxPx, QUALIDADE_JPEG).dataUrl;
+                    }
+                } finally { if (bmp.close) bmp.close(); }
+            }
+            return { data, thumb: f.thumb, nome: f.arquivo, origNome: f.arquivo, origTamanho: f.tamanho };
+        }
+
+        async function lerArquivoKml(file) {
+            if (!file) return;
+            try {
+                let texto;
+                if (/\.kmz$/i.test(file.name)) {
+                    if (typeof JSZip === 'undefined') throw new Error('Biblioteca JSZip não carregada (necessária para KMZ).');
+                    const zip = await JSZip.loadAsync(await lerArquivoComo(file, 'buffer'));
+                    const entrada = zip.file('doc.kml') || zip.file(/\.kml$/i)[0];
+                    if (!entrada) throw new Error('O KMZ não contém nenhum arquivo .kml.');
+                    texto = await entrada.async('string');
+                } else {
+                    texto = await lerArquivoComo(file, 'texto');
+                }
+                const r = parseKml(texto);
+                kmlPontos = r.pontos;
+                kmlStats = r;
+                kmlArquivoNome = file.name;
+                kmlCampos = [...new Set(kmlPontos.flatMap(p => Object.keys(p.dados || {})))];
+                kmlMapeamento = {};
+                renderizarMapeamentoKml();
+                if (kmlPontos.length === 0) mostrarToast('❌ Nenhum ponto válido encontrado no arquivo', 'error');
+            } catch (err) {
+                console.error(err);
+                kmlPontos = [];
+                mostrarToast('❌ ' + (err.message || 'Erro ao ler o KML'), 'error');
+            }
+            reavaliarImportacao();
+        }
+
+        function reavaliarImportacao() {
+            const el = id => document.getElementById(id);
+            const temFotos = fotosParaProcessar.length > 0, temKml = kmlPontos.length > 0;
+            const cfg = lerConfigImportacao();
+            el('impOpcoesKml').classList.toggle('hidden', !temKml);
+            el('impOpcoesFotos').classList.toggle('hidden', !temFotos);
+            el('impOpcoesCadastrados').classList.toggle('hidden', !temFotos);
+            el('impFiltrosCadastrados').classList.toggle('hidden', !cfg.usarCadastrados);
+            el('impLinhaPontosSemFoto').classList.toggle('hidden', !(temKml && temFotos));
+            el('impLinhaFotosSemPonto').classList.toggle('hidden', !(temFotos && (temKml || cfg.usarCadastrados)));
+            el('impSemTipos').classList.toggle('hidden', tiposAtivos.length > 0);
+            const resumo = el('impResumo'), prev = el('impPreview');
+            if (!temFotos && !temKml) {
+                planoImportacao = null;
+                resumo.classList.add('hidden'); prev.classList.add('hidden');
+                el('impPreviewBody').innerHTML = '';
+                atualizarBotaoImportacao();
+                return;
+            }
+            if (temKml) avaliarPontosKml(kmlPontos, cfg.contrato, cfg.modoIdent);
+            const cadastrados = ativosElegiveis(cfg);
+            if (cfg.usarCadastrados) {
+                el('impResumoFiltro').textContent = cadastrados.length
+                    ? `${cadastrados.length} ativo(s) cadastrado(s) atende(m) aos filtros e pode(m) receber fotos.`
+                    : 'Nenhum ativo cadastrado atende aos filtros (ativos sem GPS válido não participam).';
+            }
+            planoImportacao = calcularPlano({ fotos: fotosParaProcessar, pontos: kmlPontos, raio: cfg.raio, cadastrados,
+                                              criarPontosSemFoto: cfg.criarPontosSemFoto, criarFotosSemPonto: cfg.criarFotosSemPonto });
+
+            const partes = [];
+            if (temKml) {
+                const extra = [];
+                if (kmlStats.ignorados) extra.push(`${kmlStats.ignorados} sem ponto (linha/polígono)`);
+                if (kmlStats.invalidos) extra.push(`${kmlStats.invalidos} com coordenada inválida`);
+                partes.push(`📄 ${kmlArquivoNome}: ${kmlPontos.length} ponto(s)` + (extra.length ? ` (${extra.join(', ')} ignorado(s))` : ''));
+            }
+            if (temFotos) {
+                const semGps = fotosParaProcessar.filter(f => !f.temGps).length;
+                partes.push(`📷 ${fotosParaProcessar.length} foto(s)` + (semGps ? ` (${semGps} sem GPS)` : ''));
+            }
+            if (temFotos && (temKml || cfg.usarCadastrados)) {
+                const det = [];
+                if (temKml) det.push(`${planoImportacao.fotosAssociadasKml} a pontos do KML`);
+                if (cfg.usarCadastrados) det.push(`${planoImportacao.fotosAssociadasCadastrados} a ativos cadastrados`);
+                partes.push(`🔗 ${planoImportacao.fotosAssociadas} foto(s) associada(s) no raio de ${cfg.raio} m (${det.join(', ')}) • ${planoImportacao.fotosSemPonto} sem ponto no raio`);
+            }
+            if (planoImportacao.jaCadastradas) partes.push(`♻️ ${planoImportacao.jaCadastradas} foto(s) já cadastrada(s) (ignoradas)`);
+            resumo.classList.remove('hidden');
+            resumo.textContent = partes.join('  |  ');
+            prev.classList.remove('hidden');
+            renderPreviewImportacao();
+            atualizarBotaoImportacao();
+        }
+
+        function renderPreviewImportacao() {
+            const LIMITE = 500;
+            const cor = { criar: 'text-green-700', atualizar: 'text-blue-700', ignorar: 'text-slate-500' };
+            const rotulo = it => it.acao === 'criar' ? 'Novo ativo' : it.acao === 'atualizar' ? 'Adiciona fotos ao ativo existente' : (it.motivo || 'Ignorado');
+            const linhas = planoImportacao.itens.slice(0, LIMITE).map(it => {
+                const p = it.ponto, a = it.ativoAlvo, f0 = it.fotos[0];
+                const nome = p ? p.nome : a ? a.nome : (it.fotos.length > 1 ? `${f0.nomeArquivo} (+${it.fotos.length - 1})` : f0.nomeArquivo);
+                const ident = p ? p.ident : a ? a.identificacao : '';
+                const coord = p ? `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`
+                            : a ? `${parseFloat(a.latitude).toFixed(6)}, ${parseFloat(a.longitude).toFixed(6)}`
+                            : (it.semGps ? '— sem GPS' : `${parseFloat(f0.latitude).toFixed(6)}, ${parseFloat(f0.longitude).toFixed(6)}`);
+                const thumb = f0 && f0.thumb ? `<img src="${f0.thumb}" class="w-9 h-9 object-cover rounded border border-slate-200">` : '';
+                return `<tr class="border-t border-slate-100 ${it.acao === 'ignorar' ? 'opacity-60' : ''}">
+                    <td class="px-2 py-1.5 ${cor[it.acao]} font-medium whitespace-nowrap">${escapeHtml(rotulo(it))}</td>
+                    <td class="px-2 py-1.5 whitespace-nowrap">${escapeHtml(it.origem)}</td>
+                    <td class="px-2 py-1.5 font-semibold">${ident ? escapeHtml(ident) : '—'}</td>
+                    <td class="px-2 py-1.5">${escapeHtml(nome)}</td>
+                    <td class="px-2 py-1.5"><div class="flex items-center gap-2">${thumb}<span>${it.fotos.length || ''}</span></div></td>
+                    <td class="px-2 py-1.5 font-mono text-xs whitespace-nowrap ${it.semGps ? 'text-amber-700' : ''}">${coord}</td>
+                    <td class="px-2 py-1.5 text-xs whitespace-nowrap">${it.distMax != null ? formatarDistancia(it.distMax) : ''}</td></tr>`;
+            }).join('');
+            const mais = planoImportacao.itens.length > LIMITE
+                ? `<tr><td colspan="7" class="px-3 py-2 text-xs text-slate-500">… e mais ${planoImportacao.itens.length - LIMITE} linha(s) não exibidas na prévia (serão importadas).</td></tr>` : '';
+            document.getElementById('impPreviewBody').innerHTML = linhas + mais;
+        }
+
+        function contagemPlano() {
+            const it = planoImportacao?.itens || [];
+            return { criar: it.filter(i => i.acao === 'criar').length, atualizar: it.filter(i => i.acao === 'atualizar').length };
+        }
+
+        function atualizarBotaoImportacao() {
+            const btn = document.getElementById('btnConfirmarImportacao');
+            const c = planoImportacao ? contagemPlano() : { criar: 0, atualizar: 0 };
+            btn.disabled = importandoAgora || c.criar + c.atualizar === 0;
+            btn.textContent = `✅ Importar (${c.criar} novo${c.criar !== 1 ? 's' : ''}` + (c.atualizar ? `, ${c.atualizar} atualizado${c.atualizar !== 1 ? 's' : ''}` : '') + ')';
+        }
+
+        async function importarFotosKml() {
+            if (importandoAgora) return;
+            const cfg = lerConfigImportacao();
+            if (!cfg.tipo || !cfg.contrato) {
+                mostrarToast('❌ Selecione o tipo de ativo e o contrato', 'error');
+                return;
+            }
+            reavaliarImportacao();   // garante que o plano reflete o contrato/filtros escolhidos
+            if (!planoImportacao) return;
+            const itensAplicar = planoImportacao.itens.filter(it => it.acao === 'criar' || it.acao === 'atualizar');
+            if (!itensAplicar.length) { mostrarToast('ℹ️ Nada a importar', 'info'); return; }
+            const totalFotos = itensAplicar.reduce((s, it) => s + it.fotos.length, 0);
+            if (cfg.maxPx === 0 && totalFotos) {
+                const mb = itensAplicar.reduce((s, it) => s + it.fotos.reduce((x, f) => x + f.tamanho, 0), 0) / 1048576;
+                if (mb > 150 && !confirm(`Manter as fotos originais (${mb.toFixed(0)} MB) pode esgotar a memória do navegador. Continuar mesmo assim?`)) return;
+            }
+
+            importandoAgora = true;
+            const meu = ++tokenLeitura;
+            atualizarBotaoImportacao();
+            const prontos = new Map();
+            try {
+                let feitas = 0;
+                for (const it of itensAplicar) for (const f of it.fotos) {
+                    if (meu !== tokenLeitura) return;   // cancelado pelo usuário
+                    mostrarProgresso(`🖼️ Processando fotos… ${feitas + 1}/${totalFotos}`, (feitas / totalFotos) * 100);
+                    prontos.set(f.id, await prepararFotoParaSalvar(f, cfg.maxPx));
+                    feitas++;
+                    if (feitas % 3 === 0) await esperarUi();
+                }
+            } catch (err) {
+                console.error(err);
+                importandoAgora = false; esconderProgresso(); atualizarBotaoImportacao();
+                mostrarToast(`❌ Não foi possível processar uma foto (${err && err.message ? err.message : err}). Nada foi importado.`, 'error');
+                return;
+            }
+            if (meu !== tokenLeitura) { importandoAgora = false; return; }
+
+            // ---- aplica em memória (guardando o necessário para desfazer se a gravação falhar)
+            const base = Date.now(), hoje = new Date().toLocaleDateString('pt-BR');
+            let seq = 0, criados = 0, atualizados = 0, fotosAnexadas = 0;
+            const novoId = () => `${base}_${seq++}_${Math.random().toString(36).slice(2, 8)}`;
+            const fotoData = f => ({ id: novoId(), ...prontos.get(f.id) });
+            const menorData = fs => fs.filter(f => f.temData).map(f => f.dataImplantacao).sort()[0] || '';
+            const idsCriados = new Set(), desfazer = new Map(), pontosMapa = [];
+            const loteImportacaoId = `imp_${base}_${Math.random().toString(36).slice(2, 9)}`;
+
+            itensAplicar.forEach(it => {
+                if (it.acao === 'criar') {
+                    const p = it.ponto, f0 = it.fotos[0];
+                    const mapeados = p ? obterAtributosMapeadosKml(p) : {};
+                    const atributosKml = Object.fromEntries(Object.entries(mapeados).filter(([k]) => !['nome','identificacao','dataImplantacao','observacoes'].includes(k)));
+                    const a = p ? {
+                        id: novoId(), nome: mapeados.nome || p.nome, identificacao: mapeados.identificacao || p.ident, tipo: cfg.tipo, contrato: cfg.contrato,
+                        latitude: p.lat.toFixed(7), longitude: p.lon.toFixed(7),
+                        dataImplantacao: (mapeados.dataImplantacao || p.data || menorData(it.fotos) || cfg.dataPadrao || '').slice(0, 10),
+                        observacoes: mapeados.observacoes || p.descricao || '', atributos: atributosKml, fotosData: it.fotos.map(fotoData),
+                        origemImportacao: `KML: ${kmlArquivoNome}` + (it.fotos.length ? ' + Fotos' : ''), dataCadastro: hoje, loteImportacaoId
+                    } : {
+                        id: novoId(), nome: f0.nomeArquivo, identificacao: '', tipo: cfg.tipo, contrato: cfg.contrato,
+                        latitude: f0.latitude, longitude: f0.longitude, dataImplantacao: f0.dataImplantacao,
+                        observacoes: it.semGps ? 'Foto sem GPS — coordenada provisória, ajuste no mapa' : `${it.fotos.length} foto(s) no raio de ${cfg.raio}m`,
+                        atributos: {}, fotosData: it.fotos.map(fotoData), origemImportacao: 'Fotos', dataCadastro: hoje, loteImportacaoId
+                    };
+                    ativos.push(a); idsCriados.add(a.id);
+                    criados++; fotosAnexadas += it.fotos.length;
+                    pontosMapa.push([parseFloat(a.latitude), parseFloat(a.longitude)]);
+                } else {
+                    const a = ativos.find(x => x.id === it.alvoId);
+                    if (!a) return;
+                    if (!desfazer.has(a.id)) desfazer.set(a.id, {
+                        fotosCount: (a.fotosData || []).length,
+                        nome: a.nome, identificacao: a.identificacao, dataImplantacao: a.dataImplantacao,
+                        observacoes: a.observacoes, atributos: JSON.parse(JSON.stringify(a.atributos || {})),
+                        origemImportacao: a.origemImportacao
+                    });
+                    a.fotosData = [...(a.fotosData || []), ...it.fotos.map(fotoData)];
+                    if (it.ponto) {
+                        const mapeados = obterAtributosMapeadosKml(it.ponto);
+                        const attrsDinamicos = Object.fromEntries(Object.entries(mapeados).filter(([k]) => !['nome','identificacao','dataImplantacao','observacoes'].includes(k)));
+                        a.atributos = { ...(a.atributos || {}), ...attrsDinamicos };
+                        ['nome','identificacao','observacoes'].forEach(k => { if (mapeados[k] !== undefined) a[k] = mapeados[k]; });
+                        if (mapeados.dataImplantacao !== undefined) a.dataImplantacao = String(mapeados.dataImplantacao).slice(0, 10);
+                    }
+                    if (!/Fotos/.test(a.origemImportacao || '')) a.origemImportacao = (a.origemImportacao ? a.origemImportacao + ' + ' : '') + 'Fotos';
+                    if (!a.dataImplantacao) a.dataImplantacao = menorData(it.fotos);
+                    atualizados++; fotosAnexadas += it.fotos.length;
+                    pontosMapa.push([parseFloat(a.latitude), parseFloat(a.longitude)]);
+                }
+            });
+
+            mostrarProgresso('💾 Gravando…', 100);
+            const gravou = await salvarNoBancoDados('ativos', ativos);
+            if (gravou === false) {   // desfaz: nada fica pela metade
+                ativos = ativos.filter(a => !idsCriados.has(a.id));
+                desfazer.forEach((ant, id) => Object.assign(ativos.find(a => a.id === id) || {}, ant));
+                importandoAgora = false; esconderProgresso(); renderizarAtivos(); atualizarBotaoImportacao();
+                mostrarToast('❌ Não foi possível gravar (armazenamento cheio?). Nada foi importado — tente menos fotos ou qualidade reduzida.', 'error');
+                return;
+            }
+            importandoAgora = false;
+            esconderProgresso();
+            closeModal('modalImportacao');
+            fotosParaProcessar = []; kmlPontos = []; planoImportacao = null;
+            renderizarAtivos();
+            if (selectedAtivo && desfazer.has(selectedAtivo.id)) mostrarDetalhesAtivo(selectedAtivo);
+            try { mapa.fitBounds(L.latLngBounds(pontosMapa), { padding: [40, 40], maxZoom: 18 }); } catch (e) { /* só enquadramento */ }
+            mostrarToast(`✅ ${criados} ativo(s) criado(s)` + (atualizados ? `, ${atualizados} atualizado(s)` : '') + ` • ${fotosAnexadas} foto(s) anexada(s)`, 'success');
+        }
+
+        // ========== MERGE DE ATIVOS (fotos × KML × manual) ==========
+        // Fluxo: escolher um ativo -> "Mesclar" -> clicar em outro (lista/mapa) ou em "Mais próximo"
+        //        -> tela de comparação campo a campo -> confirmar.
+        let mergePendente = null;   // { baseId, alvoId } enquanto a tela de comparação está aberta
+
+        function formatarDistancia(m) {
+            if (!isFinite(m)) return '—';
+            return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : m.toFixed(m < 10 ? 1 : 0) + ' m';
+        }
+
+        // O upload de fotos grava este valor quando a foto não tem GPS -> não é uma posição real
+        function coordSemGps(a) {
+            return Math.abs(parseFloat(a.latitude) + 15.7942) < 1e-9 && Math.abs(parseFloat(a.longitude) + 47.8822) < 1e-9;
+        }
+        function origemKml(a) { return /^KML/i.test(a.origemImportacao || ''); }
+
+        function iniciarMergeAtivo() {
+            if (!selectedAtivo) return;
+            modoMerge = true;
+            ativoMergeBase = selectedAtivo;
+            mostrarBannerMerge();
+        }
+
+        function cancelarMerge() {
+            modoMerge = false;
+            ativoMergeBase = null;
+            document.getElementById('mergeBanner').classList.add('hidden');
+        }
+
+        function ativoMaisProximo(base) {
+            const la = parseFloat(base.latitude), lo = parseFloat(base.longitude);
+            let melhor = null, dist = Infinity;
+            ativos.forEach(a => {
+                if (a.id === base.id) return;
+                const d = calcularDistancia(la, lo, parseFloat(a.latitude), parseFloat(a.longitude));
+                if (d < dist) { dist = d; melhor = a; }
+            });
+            return melhor ? { ativo: melhor, distancia: dist } : null;
+        }
+
+        function mostrarBannerMerge() {
+            const b = ativoMergeBase;
+            document.getElementById('mergeBannerTexto').textContent =
+                `🔀 Mesclar "${b.identificacao ? 'Nº ' + b.identificacao + ' · ' : ''}${b.nome}" com… clique em outro ativo (lista ou mapa)`;
+            const btn = document.getElementById('mergeBtnProximo');
+            const prox = ativoMaisProximo(b);
+            if (prox) {
+                btn.textContent = `🎯 Mais próximo (${formatarDistancia(prox.distancia)})`;
+                btn.dataset.alvo = prox.ativo.id;
+                btn.classList.remove('hidden');
+            } else {
+                btn.classList.add('hidden');
+            }
+            document.getElementById('mergeBanner').classList.remove('hidden');
+        }
+
+        function mergeComMaisProximo() {
+            const id = document.getElementById('mergeBtnProximo').dataset.alvo;
+            if (ativoMergeBase && id) abrirModalMerge(ativoMergeBase.id, id);
+        }
+
+        function contarFotosUnicas(...lista) {
+            const vistos = new Set();
+            lista.flat().forEach(f => vistos.add(f.data || f.nome));
+            return vistos.size;
+        }
+
+        function abrirModalMerge(baseId, alvoId) {
+            const A = ativos.find(a => a.id === baseId), B = ativos.find(a => a.id === alvoId);
+            if (!A || !B || A.id === B.id) { cancelarMerge(); return; }
+            cancelarMerge();   // sai do modo "clique em outro ativo"
+            mergePendente = { baseId, alvoId };
+
+            const vazio = v => v === undefined || v === null || String(v).trim() === '';
+            const nomeTipo = id => tiposAtivos.find(t => t.id === id)?.nome || '—';
+            const coordTxt = a => `${a.latitude}, ${a.longitude}`;
+
+            // escolha padrão de cada campo: base; se vazio, o outro. Nome/coordenadas: prefere quem veio de KML.
+            const padrao = (va, vb) => (vazio(va) && !vazio(vb)) ? 'B' : 'A';
+            let pCoord = 'A';
+            if (coordSemGps(A) && !coordSemGps(B)) pCoord = 'B';
+            else if (coordSemGps(B) && !coordSemGps(A)) pCoord = 'A';
+            else if (origemKml(B) && !origemKml(A)) pCoord = 'B';
+            let pNome = padrao(A.nome, B.nome);
+            if (pNome === 'A' && origemKml(B) && !origemKml(A) && !vazio(B.nome)) pNome = 'B';
+
+            const campos = [
+                { k: 'nome', rot: 'Nome', va: A.nome, vb: B.nome, def: pNome },
+                { k: 'identificacao', rot: 'Nº / Identificação', va: A.identificacao, vb: B.identificacao, def: padrao(A.identificacao, B.identificacao) },
+                { k: 'tipo', rot: 'Tipo', va: nomeTipo(A.tipo), vb: nomeTipo(B.tipo), def: padrao(A.tipo, B.tipo) },
+                { k: 'contrato', rot: 'Contrato', va: A.contrato, vb: B.contrato, def: padrao(A.contrato, B.contrato) },
+                { k: 'dataImplantacao', rot: 'Data de implantação', va: A.dataImplantacao, vb: B.dataImplantacao, def: padrao(A.dataImplantacao, B.dataImplantacao) },
+                { k: 'coord', rot: 'Coordenadas', va: coordTxt(A), vb: coordTxt(B), def: pCoord,
+                  nota: (a => coordSemGps(a) ? ' (sem GPS na foto)' : '') }
+            ];
+
+            const celula = (c, lado, valor) => {
+                const v = vazio(valor) ? '—' : escapeHtml(valor);
+                const nota = c.nota ? escapeHtml(c.nota(lado === 'A' ? A : B)) : '';
+                return `<label class="flex items-start gap-2 cursor-pointer"><input type="radio" name="merge_${c.k}" value="${lado}" ${c.def === lado ? 'checked' : ''} class="mt-1"><span class="break-all">${v}<span class="text-amber-700 text-xs">${nota}</span></span></label>`;
+            };
+            document.getElementById('mergeCorpo').innerHTML = campos
+                .filter(c => !(vazio(c.va) && vazio(c.vb)))
+                .map(c => {
+                    const igual = String(c.va ?? '') === String(c.vb ?? '');
+                    const corpo = igual
+                        ? `<td class="px-3 py-2 text-slate-600 break-all" colspan="2">${vazio(c.va) ? '—' : escapeHtml(c.va)} <span class="text-xs text-slate-400">(igual nos dois)</span><input type="radio" name="merge_${c.k}" value="A" checked class="hidden"></td>`
+                        : `<td class="px-3 py-2">${celula(c, 'A', c.va)}</td><td class="px-3 py-2">${celula(c, 'B', c.vb)}</td>`;
+                    return `<tr class="border-t border-slate-100"><td class="px-3 py-2 font-semibold text-slate-700 whitespace-nowrap">${c.rot}</td>${corpo}</tr>`;
+                }).join('');
+
+            const rotOrigem = a => escapeHtml(a.origemImportacao || 'Cadastro manual / outra origem');
+            document.getElementById('mergeColA').innerHTML = `Ativo A <span class="text-xs font-normal text-slate-500">(mantém o ID)</span><div class="text-xs font-normal text-slate-500">${rotOrigem(A)}</div>`;
+            document.getElementById('mergeColB').innerHTML = `Ativo B <span class="text-xs font-normal text-slate-500">(será removido)</span><div class="text-xs font-normal text-slate-500">${rotOrigem(B)}</div>`;
+
+            const dist = calcularDistancia(parseFloat(A.latitude), parseFloat(A.longitude), parseFloat(B.latitude), parseFloat(B.longitude));
+            const aviso = document.getElementById('mergeAviso');
+            const longe = dist > 100;
+            aviso.className = 'p-3 rounded-lg text-sm border ' + (longe ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-900');
+            aviso.textContent = `📏 Distância entre os dois pontos: ${formatarDistancia(dist)}` +
+                (longe ? ' — ⚠️ estão distantes; confira se realmente são o mesmo ativo.' : '');
+
+            const nFotosA = (A.fotosData || []).length, nFotosB = (B.fotosData || []).length;
+            const total = contarFotosUnicas(A.fotosData || [], B.fotosData || []);
+            const ex = document.getElementById('mergeExtras');
+            ex.innerHTML = `<p>🖼️ Fotos: A tem ${nFotosA}, B tem ${nFotosB} → <b>${total}</b> no ativo final${total < nFotosA + nFotosB ? ' (repetidas removidas)' : ''}.</p>
+                <p>📝 Observações e atributos preenchidos serão combinados. O ativo B será excluído.</p>`;
+            openModal('modalMergeAtivos');
+        }
+
+        function cancelarModalMerge() {
+            mergePendente = null;
+            closeModal('modalMergeAtivos');
+        }
+
+        async function confirmarMerge() {
+            if (!mergePendente) return;
+            const A = ativos.find(a => a.id === mergePendente.baseId);
+            const B = ativos.find(a => a.id === mergePendente.alvoId);
+            if (!A || !B) { cancelarModalMerge(); mostrarToast('❌ Ativo não encontrado', 'error'); return; }
+
+            const escolha = k => document.querySelector(`input[name="merge_${k}"]:checked`)?.value === 'B' ? B : A;
+            const final = {
+                ...A,
+                nome: escolha('nome').nome,
+                identificacao: escolha('identificacao').identificacao || '',
+                tipo: escolha('tipo').tipo || A.tipo || B.tipo,
+                contrato: escolha('contrato').contrato || A.contrato || B.contrato,
+                dataImplantacao: escolha('dataImplantacao').dataImplantacao || '',
+                latitude: escolha('coord').latitude,
+                longitude: escolha('coord').longitude
+            };
+
+            if (final.identificacao && identificacaoDuplicada(final.identificacao, final.contrato, [A.id, B.id]) &&
+                !confirm(`Outro ativo deste contrato já usa a identificação "${final.identificacao}". Mesclar mesmo assim?`)) return;
+
+            // fotos: união sem repetir
+            const vistos = new Set();
+            final.fotosData = [...(A.fotosData || []), ...(B.fotosData || [])].filter(f => {
+                const chave = f.data || f.nome;
+                if (vistos.has(chave)) return false;
+                vistos.add(chave);
+                return true;
+            });
+
+            // atributos: prevalece o ativo cujo tipo foi mantido; o outro só preenche o que falta
+            const prim = escolha('tipo'), sec = prim === A ? B : A;
+            const preenchidos = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== '' && v != null));
+            final.atributos = { ...preenchidos(sec.atributos), ...preenchidos(prim.atributos) };
+
+            // observações: junta sem repetir e registra o merge
+            const obs = [];
+            [A.observacoes, B.observacoes].forEach(o => { const t = (o || '').trim(); if (t && !obs.includes(t)) obs.push(t); });
+            obs.push(`[MERGE ${new Date().toLocaleDateString('pt-BR')}] incorporado: ${B.nome}${B.identificacao ? ' (Nº ' + B.identificacao + ')' : ''}`);
+            final.observacoes = obs.join('\n');
+
+            const origens = [...new Set([A.origemImportacao, B.origemImportacao].filter(Boolean))];
+            if (origens.length) final.origemImportacao = origens.join(' + ');
+
+            ativos[ativos.findIndex(a => a.id === A.id)] = final;
+            ativos = ativos.filter(a => a.id !== B.id);
+            await salvarNoBancoDados('ativos', ativos);
+
+            mergePendente = null;
+            // o objeto do ativo foi substituído: descarta uma edição de coordenada pendente (referência obsoleta)
+            modoEdicaoCoordenada = false;
+            ativoEditandoCoord = null;
+            closeModal('modalMergeAtivos');
+            renderizarAtivos();
+            selecionarAtivo(final.id);
+            mostrarToast('🔀 Ativos mesclados!', 'success');
+        }
+
+        function openModal(id) {
+            document.getElementById('modalOverlay').classList.remove('hidden');
+            document.getElementById(id).classList.remove('hidden');
+            if (mapa) {
+                mapa.dragging.disable();
+                mapa.scrollWheelZoom.disable();
+            }
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+            document.getElementById('modalOverlay').classList.add('hidden');
+            if (mapa) {
+                mapa.dragging.enable();
+                mapa.scrollWheelZoom.enable();
+            }
+        }
+
+        function mostrarToast(msg, tipo = 'info') {
+            const c = document.getElementById('toastContainer');
+            const t = document.createElement('div');
+            t.className = `toast p-4 rounded-lg text-white font-semibold shadow-lg ${tipo === 'success' ? 'bg-green-500' : tipo === 'error' ? 'bg-red-500' : 'bg-blue-500'}`;
+            t.textContent = msg;
+            c.appendChild(t);
+            setTimeout(() => t.remove(), 3000);
+        }
+
+        // ===== GOOGLE STREET VIEW =====
+        function abrirStreetViewAtivo() {
+            if (!selectedAtivo) {
+                mostrarToast('❌ Selecione um ativo para abrir o Street View', 'error');
+                return;
+            }
+
+            const lat = Number(String(selectedAtivo.latitude).replace(',', '.'));
+            const lon = Number(String(selectedAtivo.longitude).replace(',', '.'));
+            if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+                mostrarToast('❌ O ativo não possui coordenadas válidas', 'error');
+                return;
+            }
+
+            const modal = document.getElementById('streetViewModal');
+            const frame = document.getElementById('streetViewFrame');
+            const legenda = document.getElementById('streetViewLegenda');
+            const linkGoogle = document.getElementById('streetViewAbrirGoogle');
+            const coordenadas = `${lat.toFixed(7)},${lon.toFixed(7)}`;
+            const nomeAtivo = selectedAtivo.identificacao
+                ? `Nº ${selectedAtivo.identificacao} · ${selectedAtivo.nome}`
+                : selectedAtivo.nome;
+
+            legenda.textContent = `${nomeAtivo} — ${coordenadas}`;
+            linkGoogle.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${encodeURIComponent(coordenadas)}`;
+
+            if (!GOOGLE_MAPS_API_KEY || GOOGLE_MAPS_API_KEY === 'COLE_SUA_CHAVE_GOOGLE_MAPS_AQUI') {
+                frame.removeAttribute('src');
+                modal.classList.remove('hidden');
+                mostrarToast('⚠️ A chave da Maps Embed API ainda não foi configurada. Use “Abrir no Google Maps” ou insira a chave no código.', 'error');
+                return;
+            }
+
+            const url = new URL('https://www.google.com/maps/embed/v1/streetview');
+            url.searchParams.set('key', GOOGLE_MAPS_API_KEY);
+            url.searchParams.set('location', coordenadas);
+            url.searchParams.set('fov', '90');
+            url.searchParams.set('pitch', '0');
+            frame.src = url.toString();
+            modal.classList.remove('hidden');
+        }
+
+        function fecharStreetView() {
+            const modal = document.getElementById('streetViewModal');
+            const frame = document.getElementById('streetViewFrame');
+            modal.classList.add('hidden');
+            frame.src = 'about:blank';
+        }
+
+        // ===== FULLSCREEN PHOTO VIEWER =====
+        let fullscreenFotos = [], fullscreenIndex = 0, fullscreenAtivoId = null;
+
+        function abrirFullscreen(ativoId, index) {
+            const a = ativos.find(x => x.id === ativoId);
+            if (!a || !a.fotosData?.length) return;
+            fullscreenFotos = a.fotosData;
+            fullscreenIndex = index;
+            fullscreenAtivoId = ativoId;
+            mostrarFotoFullscreen();
+            document.getElementById('fullscreenViewer').classList.remove('hidden');
+            document.addEventListener('keydown', handleFullscreenKeys);
+        }
+
+        function mostrarFotoFullscreen() {
+            const foto = fullscreenFotos[fullscreenIndex];
+            document.getElementById('fullscreenImg').src = foto.data;
+            document.getElementById('fullscreenCaption').textContent = `${foto.nome} (${fullscreenIndex + 1}/${fullscreenFotos.length})`;
+        }
+
+        function fecharFullscreen(e) {
+            if (e && e.target !== e.currentTarget && e.target.tagName !== 'DIV') return;
+            document.getElementById('fullscreenViewer').classList.add('hidden');
+            document.removeEventListener('keydown', handleFullscreenKeys);
+        }
+
+        function proximaFoto() {
+            fullscreenIndex = (fullscreenIndex + 1) % fullscreenFotos.length;
+            mostrarFotoFullscreen();
+        }
+
+        function fotoAnterior() {
+            fullscreenIndex = (fullscreenIndex - 1 + fullscreenFotos.length) % fullscreenFotos.length;
+            mostrarFotoFullscreen();
+        }
+
+        function downloadFoto() {
+            const foto = fullscreenFotos[fullscreenIndex];
+            const link = document.createElement('a');
+            link.href = foto.data;
+            link.download = foto.nome || `foto_${fullscreenIndex + 1}.jpg`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function handleFullscreenKeys(e) {
+            if (e.key === 'Escape') fecharFullscreen();
+            if (e.key === 'ArrowRight') proximaFoto();
+            if (e.key === 'ArrowLeft') fotoAnterior();
+        }
+
+        // ===== EDITAR TIPO DE ATIVO =====
+        function abrirEditarTipo(id) {
+            const tipo = tiposAtivos.find(t => t.id === id);
+            if (!tipo) return;
+
+            const modal = document.createElement('div');
+            modal.id = 'modalEditarTipo';
+            modal.className = 'fixed inset-0 flex items-center justify-center p-4';
+            modal.style.zIndex = '99999';
+            modal.innerHTML = `
+                <div class="bg-white rounded-lg shadow-2xl w-full max-w-lg max-h-[80vh] overflow-y-auto">
+                    <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between z-10">
+                        <h3 class="text-lg font-bold">✏️ Editar Tipo: ${tipo.nome}</h3>
+                        <button onclick="fecharEditarTipo()" class="text-2xl cursor-pointer text-slate-400 hover:text-slate-700">×</button>
+                    </div>
+                    <div class="p-6 space-y-4">
+                        <div>
+                            <label class="block text-sm font-semibold mb-1">Nome do Tipo</label>
+                            <input type="text" id="editTipoNome" value="${tipo.nome}" class="w-full px-3 py-2 border border-slate-300 rounded-lg">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-semibold mb-2">Atributos</label>
+                            <div id="editTipoAtributos" class="space-y-2">
+                                ${tipo.atributos.map(a => `
+                                    <div data-atributo="true" data-id="${a.id}" class="atributo-field">
+                                        <div class="grid grid-cols-3 gap-2 mb-2">
+                                            <input type="text" value="${a.nome}" placeholder="Nome" class="px-2 py-1 border rounded text-sm col-span-2">
+                                            <select class="px-2 py-1 border rounded text-sm">
+                                                <option value="texto" ${a.tipo.toLowerCase() === 'texto' ? 'selected' : ''}>Texto</option>
+                                                <option value="número" ${a.tipo.toLowerCase() === 'número' ? 'selected' : ''}>Número</option>
+                                                <option value="data" ${a.tipo.toLowerCase() === 'data' ? 'selected' : ''}>Data</option>
+                                                <option value="seleção" ${a.tipo.toLowerCase() === 'seleção' ? 'selected' : ''}>Seleção</option>
+                                            </select>
+                                        </div>
+                                        <textarea placeholder="Opções (se seleção, uma por linha)" class="w-full px-2 py-1 border rounded text-sm" rows="2">${a.tipo === 'seleção' && a.opcoes ? a.opcoes.join('\n') : ''}</textarea>
+                                        <button type="button" onclick="this.parentElement.remove()" class="mt-1 text-red-600 text-sm font-medium">✕ Remover</button>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            <button type="button" onclick="adicionarCampoAtributo('editTipoAtributos')" class="w-full mt-2 px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg font-medium text-sm border border-blue-300">+ Adicionar Atributo</button>
+                        </div>
+                        <div class="flex gap-3 pt-4 border-t border-slate-200">
+                            <button onclick="salvarEditarTipo('${id}')" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg">✅ Salvar</button>
+                            <button onclick="fecharEditarTipo()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-900 font-semibold py-2 px-4 rounded-lg">❌ Cancelar</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        function salvarEditarTipo(id) {
+            const nome = document.getElementById('editTipoNome').value.trim();
+            if (!nome) { mostrarToast('❌ Preencha o nome', 'error'); return; }
+            const atributos = [];
+            document.querySelectorAll('#editTipoAtributos [data-atributo="true"]').forEach(c => {
+                const n = c.querySelector('input')?.value.trim();
+                const t = c.querySelector('select')?.value;
+                if (n && t) {
+                    const a = {id: c.dataset.id || Date.now().toString() + Math.random(), nome: n, tipo: t.toLowerCase(), opcoes: []};
+                    if (t.toLowerCase() === 'seleção') {
+                        const tx = c.querySelector('textarea');
+                        if (tx) a.opcoes = tx.value.split('\n').map(o => o.trim()).filter(o => o);
+                    }
+                    atributos.push(a);
+                }
+            });
+            const idx = tiposAtivos.findIndex(t => t.id === id);
+            if (idx !== -1) {
+                tiposAtivos[idx].nome = nome;
+                tiposAtivos[idx].atributos = atributos;
+                salvarNoBancoDados('tiposAtivos', tiposAtivos);
+                renderizarTiposAtivos();
+                mostrarToast(`✅ Tipo "${nome}" atualizado!`, 'success');
+            }
+            fecharEditarTipo();
+        }
+
+        function fecharEditarTipo() {
+            const m = document.getElementById('modalEditarTipo');
+            if (m) m.remove();
+        }
+
+	function limparFiltros() {
+	    document.getElementById('searchInput').value = '';
+	    document.getElementById('filterContrato').value = 'todos';
+	    document.getElementById('filterTipo').value = 'todos';
+	    document.getElementById('dataInicio').value = '';
+	    document.getElementById('dataFim').value = '';
+
+	    renderizarAtivos();
+	    atualizarMarcadores();
+
+//	    if (mapa) {
+//		mapa.setView([-15.7942, -47.8822], 12);
+//	    }
+	}
+        // ========== LIMPEZA / DESFAZER IMPORTAÇÕES ==========
+        function obterHistoricoImportacoes() {
+            try { return JSON.parse(localStorage.getItem(CHAVE_HISTORICO_IMPORTACOES) || '[]'); }
+            catch (_) { return []; }
+        }
+        function salvarHistoricoImportacoes(lista) {
+            try { localStorage.setItem(CHAVE_HISTORICO_IMPORTACOES, JSON.stringify(lista)); }
+            catch (e) { console.warn('Não foi possível salvar o histórico de importações', e); }
+        }
+        function abrirModalLimpeza() {
+            const c = document.getElementById('limparFiltroContrato');
+            const t = document.getElementById('limparFiltroTipo');
+            c.innerHTML = '<option value="todos">Todos os contratos</option>' + contratos.map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('');
+            t.innerHTML = '<option value="todos">Todos os tipos</option>' + tiposAtivos.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.nome)}</option>`).join('');
+            ['limparDataInicio','limparDataFim'].forEach(id => document.getElementById(id).value = '');
+            atualizarPreviaLimpeza(); renderizarHistoricoLimpeza();
+            document.getElementById('limparTotalAtivos').textContent = `${ativos.length} ativo(s) atualmente cadastrado(s).`;
+            openModal('modalLimpeza');
+        }
+        function ativosAlvoLimpeza() {
+            const contrato = document.getElementById('limparFiltroContrato').value;
+            const tipo = document.getElementById('limparFiltroTipo').value;
+            const inicio = document.getElementById('limparDataInicio').value;
+            const fim = document.getElementById('limparDataFim').value;
+            return ativos.filter(a => {
+                if (contrato !== 'todos' && a.contrato !== contrato) return false;
+                if (tipo !== 'todos' && a.tipo !== tipo) return false;
+                const data = String(a.dataImplantacao || a.dataCadastro || '').slice(0,10);
+                if (inicio && (!data || data < inicio)) return false;
+                if (fim && (!data || data > fim)) return false;
+                return true;
+            });
+        }
+        function atualizarPreviaLimpeza() {
+            const n = ativosAlvoLimpeza().length;
+            const el = document.getElementById('limparPrevia');
+            if (el) el.textContent = `${n} ativo(s) correspondem aos filtros e serão excluídos.`;
+        }
+        async function excluirAtivosFiltrados() {
+            const alvo = ativosAlvoLimpeza();
+            if (!alvo.length) { mostrarToast('Nenhum ativo corresponde aos filtros.', 'info'); return; }
+            if (!confirm(`Confirma a exclusão de ${alvo.length} ativo(s) e suas fotos?
+
+Os tipos e contratos serão mantidos.`)) return;
+            const estadoAnterior = ativos;
+            const ids = new Set(alvo.map(a => a.id));
+            ativos = ativos.filter(a => !ids.has(a.id));
+            if (selectedAtivo && ids.has(selectedAtivo.id)) { selectedAtivo = null; fecharDetalhesAtivo(); }
+            const ok = await salvarNoBancoDados('ativos', ativos);
+            if (ok === false) { ativos = estadoAnterior; renderizarAtivos(); atualizarMarcadores(); mostrarToast('Falha ao salvar a limpeza. Os dados foram restaurados na tela.', 'error'); return; }
+            renderizarAtivos(); atualizarMarcadores();
+            document.getElementById('limparTotalAtivos').textContent = `${ativos.length} ativo(s) atualmente cadastrado(s).`;
+            atualizarPreviaLimpeza(); mostrarToast(`${alvo.length} ativo(s) excluído(s).`, 'success');
+        }
+        function renderizarHistoricoLimpeza() {
+            const el = document.getElementById('listaHistoricoImportacoes');
+            const h = obterHistoricoImportacoes();
+            if (!h.length) { el.innerHTML = '<p class="text-slate-500">Nenhuma importação rastreada por esta versão.</p>'; return; }
+            el.innerHTML = h.map(x => `<div class="flex flex-wrap items-center justify-between gap-2 border rounded-lg p-3"><div class="min-w-0"><p class="font-semibold text-slate-800">${escapeHtml(x.arquivo || 'Importação')}</p><p class="text-xs text-slate-500">${new Date(x.data).toLocaleString('pt-BR')} · ${x.criados || 0} criado(s) · ${x.atualizados || 0} atualizado(s) · ${x.fotos || 0} foto(s)</p></div><button onclick="desfazerImportacao('${x.id}')" class="px-3 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-lg text-xs font-semibold">↶ Desfazer</button></div>`).join('');
+        }
+        async function desfazerImportacao(id) {
+            const h = obterHistoricoImportacoes();
+            const lote = h.find(x => x.id === id);
+            if (!lote) return;
+            const n = (lote.idsCriados || []).length;
+            if (!confirm(`Desfazer a importação “${lote.arquivo}”?
+
+Serão removidos ${n} ativo(s) criado(s) e restaurados ${(lote.anteriores || []).length} ativo(s) atualizado(s), inclusive removendo as fotos anexadas por essa importação.`)) return;
+            const criadosIds = new Set(lote.idsCriados || []);
+            ativos = ativos.filter(a => !criadosIds.has(a.id));
+            (lote.anteriores || []).forEach(ant => {
+                const a = ativos.find(x => x.id === ant.id);
+                if (!a) return;
+                a.fotosData = (a.fotosData || []).slice(0, ant.fotosCount || 0);
+                ['nome','identificacao','dataImplantacao','observacoes','origemImportacao'].forEach(k => { if (ant[k] === undefined) delete a[k]; else a[k] = ant[k]; });
+                a.atributos = ant.atributos || {};
+            });
+            const ok = await salvarNoBancoDados('ativos', ativos);
+            if (ok === false) { mostrarToast('Falha ao desfazer a importação. Nenhuma confirmação de sucesso foi registrada.', 'error'); return; }
+            salvarHistoricoImportacoes(h.filter(x => x.id !== id));
+            if (selectedAtivo && criadosIds.has(selectedAtivo.id)) { selectedAtivo = null; fecharDetalhesAtivo(); }
+            else if (selectedAtivo) { selectedAtivo = ativos.find(a => a.id === selectedAtivo.id) || null; if (selectedAtivo) mostrarDetalhesAtivo(selectedAtivo); }
+            renderizarAtivos(); atualizarMarcadores(); renderizarHistoricoLimpeza();
+            document.getElementById('limparTotalAtivos').textContent = `${ativos.length} ativo(s) atualmente cadastrado(s).`;
+            atualizarPreviaLimpeza(); mostrarToast('Importação desfeita com sucesso.', 'success');
+        }
+        async function limparTodosAtivos() {
+            if (!ativos.length) { mostrarToast('Não há ativos para excluir.', 'info'); return; }
+            if (!confirm(`ATENÇÃO: excluir definitivamente TODOS os ${ativos.length} ativos e suas fotos?
+
+Os tipos de ativos e contratos serão preservados. Faça um backup JSON antes de continuar.`)) return;
+            if (!confirm('Confirma novamente a limpeza geral? Esta operação não poderá ser desfeita pelo histórico de importações.')) return;
+            const quantidade = ativos.length;
+            const estadoAnterior = ativos;
+            ativos = []; selectedAtivo = null; fecharDetalhesAtivo();
+            const ok = await salvarNoBancoDados('ativos', ativos);
+            if (ok === false) { ativos = estadoAnterior; renderizarAtivos(); atualizarMarcadores(); mostrarToast('Falha ao gravar a limpeza geral. Os dados foram restaurados na tela.', 'error'); return; }
+            salvarHistoricoImportacoes([]);
+            renderizarAtivos(); atualizarMarcadores();
+            document.getElementById('limparTotalAtivos').textContent = '0 ativo(s) atualmente cadastrado(s).';
+            atualizarPreviaLimpeza(); renderizarHistoricoLimpeza();
+            mostrarToast(`${quantidade} ativo(s) removido(s). Tipos e contratos preservados.`, 'success');
+        }
+
+        // Atualiza a prévia da limpeza sempre que os filtros forem alterados.
+        ['limparFiltroContrato','limparFiltroTipo','limparDataInicio','limparDataFim'].forEach(id => {
+            document.addEventListener('change', e => { if (e.target && e.target.id === id) atualizarPreviaLimpeza(); });
+        });
+
+	function exportarDados() {
+            const dados = {
+                ativos,
+                contratos,
+                tiposAtivos
+            };
+        
+            const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+        
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'infraMaps_backup.json';
+            a.click();
+        
+            URL.revokeObjectURL(url);
+        }
+
+        async function importarDados(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+        
+            const reader = new FileReader();
+        
+            reader.onload = async (e) => {
+                try {
+                    const dados = JSON.parse(e.target.result);
+        
+                    const log = {
+                        conflitos: [],
+                        adicionados: {
+                            ativos: 0,
+                            contratos: 0,
+                            tipos: 0
+                        }
+                    };
+        
+                    // ==============================
+                    // 🔹 TIPOS DE ATIVOS
+                    // ==============================
+                    (dados.tiposAtivos || []).forEach(novo => {
+                        const existe = tiposAtivos.find(t => t.id === novo.id);
+        
+                        if (existe) {
+                            log.conflitos.push({
+                                tipo: 'tipoAtivo',
+                                id: novo.id,
+                                motivo: 'ID já existe'
+                            });
+                        } else {
+                            tiposAtivos.push(novo);
+                            log.adicionados.tipos++;
+                        }
+                    });
+        
+                    // ==============================
+                    // 🔹 CONTRATOS
+                    // ==============================
+                    (dados.contratos || []).forEach(novo => {
+                        if (contratos.includes(novo)) {
+                            log.conflitos.push({
+                                tipo: 'contrato',
+                                id: novo,
+                                motivo: 'Já existe'
+                            });
+                        } else {
+                            contratos.push(novo);
+                            log.adicionados.contratos++;
+                        }
+                    });
+        
+                    // ==============================
+                    // 🔹 ATIVOS
+                    // ==============================
+                    (dados.ativos || []).forEach(novo => {
+                        const existe = ativos.find(a => a.id === novo.id);
+        
+                        if (existe) {
+                            log.conflitos.push({
+                                tipo: 'ativo',
+                                id: novo.id,
+                                nome: novo.nome,
+                                motivo: 'ID já existe'
+                            });
+                        } else {
+                            ativos.push(novo);
+                            log.adicionados.ativos++;
+                        }
+                    });
+        
+                    // ==============================
+                    // 🔥 SALVAR
+                    // ==============================
+                    await salvarNoBancoDados('ativos', ativos);
+                    await salvarNoBancoDados('contratos', contratos);
+                    await salvarNoBancoDados('tiposAtivos', tiposAtivos);
+        
+                    // ==============================
+                    // 🔄 RENDER
+                    // ==============================
+                    renderizarContratos();
+                    renderizarTiposAtivos();
+                    renderizarAtivos();
+                    atualizarMarcadores();
+        
+                    // ==============================
+                    // 📄 LOG DOWNLOAD
+                    // ==============================
+                    gerarLogImportacao(log);
+        
+                    mostrarToast(
+                        `✅ Importado! +${log.adicionados.ativos} ativos | ${log.conflitos.length} conflitos`,
+                        'success'
+                    );
+        
+                } catch (err) {
+                    console.error(err);
+                    mostrarToast('❌ Erro ao importar arquivo', 'error');
+                }
+            };
+        
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function gerarLogImportacao(log) {
+            if (log.conflitos.length === 0) return;
+        
+            const texto = [
+                '=== LOG DE IMPORTAÇÃO ===\n',
+                `Data: ${new Date().toLocaleString()}\n`,
+                `Conflitos: ${log.conflitos.length}\n`,
+                '\nDetalhes:\n',
+                ...log.conflitos.map(c => 
+                    `[${c.tipo}] ID: ${c.id} | Motivo: ${c.motivo} ${c.nome ? '| Nome: ' + c.nome : ''}`
+                )
+            ].join('\n');
+        
+            const blob = new Blob([texto], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+        
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'log_importacao.txt';
+            a.click();
+        
+            URL.revokeObjectURL(url);
+        }
+		
+		function editarCoordenadaAtivo() {
+			if (!selectedAtivo) return;
+
+			modoEdicaoCoordenada = true;
+			ativoEditandoCoord = selectedAtivo;
+
+			mostrarToast('📍 Clique no mapa para nova coordenada', 'info');
+		}
+		
+		
+		
+    </script>
+</body>
+</html>
