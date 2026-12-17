@@ -642,7 +642,7 @@
         let ativos = [], contratos = ['Contrato A', 'Contrato B', 'Contrato C'], tiposAtivos = [];
         let mapa = null, marcadores = {}, selectedAtivo = null, modoSelecaoAtivo = false;
         let mapasBase = {}, camadaAtual = 'satellite', db = null, fotosParaProcessar = [], charts = {};
-        const IDE_LOTES_REGISTRADOS_URL = 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/CADASTRO_TERRITORIAL/MapServer';
+        const IDE_LOTES_REGISTRADOS_URL = 'https://www.geoservicos.ide.df.gov.br/arcgis/rest/services/Publico/CADASTRO_TERRITORIAL/FeatureServer';
         const IDE_LOTES_REGISTRADOS_LAYER_ID = 10;
         let camadaLotesRegistrados = null, lotesRegistradosAtivos = false;
 	let marcadorSelecionado = null;
@@ -838,21 +838,60 @@
             mapasBase.satellite.addTo(mapa);
             camadaAtual = 'satellite';
 
-            // Camada dinâmica independente do mapa-base: serviço específico Cadastro Territorial / Lotes Registrados (ID 10).
-            if (L.esri && L.esri.dynamicMapLayer) {
-                camadaLotesRegistrados = L.esri.dynamicMapLayer({
-                    url: IDE_LOTES_REGISTRADOS_URL,
-                    layers: [IDE_LOTES_REGISTRADOS_LAYER_ID],
-                    opacity: 0.60,
+            // Camada vetorial de Lotes Registrados via FeatureServer.
+            // O FeatureLayer consulta somente as feições na extensão visível do mapa.
+            if (L.esri && L.esri.featureLayer) {
+                camadaLotesRegistrados = L.esri.featureLayer({
+                    url: IDE_LOTES_REGISTRADOS_URL + '/' + IDE_LOTES_REGISTRADOS_LAYER_ID,
+                    fields: ['objectid', 'pu_end_cart', 'pu_end_usual', 'pu_ciu', 'pu_projeto', 'pu_cep', 'pu_situacao', 'pu_data_reg', 'pu_ra', 'qd_setor', 'qd_quadra', 'qd_conjunto', 'qd_lote', 'pn_uso'],
+                    where: "1=1",
+                    simplifyFactor: 0.5,
+                    precision: 5,
+                    minZoom: 13,
+                    renderer: L.svg(),
+                    style: () => ({
+                        color: '#f8fafc',
+                        weight: 1,
+                        opacity: 0.9,
+                        fillColor: '#a855f7',
+                        fillOpacity: 0.12
+                    }),
                     useCors: true
                 });
                 camadaLotesRegistrados.on('requesterror', evento => {
-                    console.error('Falha ao consultar a camada Lotes Registrados da IDE-DF:', evento);
-                    mostrarToast('⚠️ Falha ao carregar Lotes Registrados. Verifique a conexão com o Geoportal IDE-DF.', 'error');
+                    console.error('Falha ao consultar Lotes Registrados na IDE-DF:', {
+                        url: evento.url, code: evento.code, message: evento.message, params: evento.params
+                    });
+                    mostrarToast('⚠️ Falha ao consultar Lotes Registrados na IDE-DF. Consulte o console para detalhes.', 'error');
                 });
-                camadaLotesRegistrados.on('click', evento => identificarLoteRegistrado(evento));
+                camadaLotesRegistrados.on('load', () => {
+                    console.info('Camada Lotes Registrados carregada para a extensão atual do mapa.');
+                });
+                camadaLotesRegistrados.on('click', evento => {
+                    L.DomEvent.stopPropagation(evento);
+                    const props = evento.layer && evento.layer.feature ? evento.layer.feature.properties || {} : {};
+                    const campos = [
+                        ['Endereço cartorial', props.pu_end_cart],
+                        ['Endereço usual', props.pu_end_usual],
+                        ['CIU', props.pu_ciu],
+                        ['Projeto', props.pu_projeto],
+                        ['CEP', props.pu_cep],
+                        ['Situação', props.pu_situacao],
+                        ['Região administrativa', props.pu_ra],
+                        ['Setor', props.qd_setor],
+                        ['Quadra', props.qd_quadra],
+                        ['Conjunto', props.qd_conjunto],
+                        ['Lote', props.qd_lote],
+                        ['Uso', props.pn_uso]
+                    ].filter(([_, valor]) => valor !== null && valor !== undefined && valor !== '')
+                     .map(([rotulo, valor]) => '<div><b>' + escapeHtml(rotulo) + ':</b> ' + escapeHtml(String(valor)) + '</div>')
+                     .join('');
+                    L.popup().setLatLng(evento.latlng)
+                        .setContent(campos || 'Não há atributos disponíveis para este lote.')
+                        .openOn(mapa);
+                });
             } else {
-                console.error('Esri Leaflet não foi carregado; camada Lotes Registrados indisponível.');
+                console.error('Esri Leaflet featureLayer não foi carregado; camada Lotes Registrados indisponível.');
             }
             atualizarControleCamadas();
 
@@ -940,16 +979,8 @@
         }
 
         function identificarLoteRegistrado(evento) {
-            if (!camadaLotesRegistrados || !L.esri || !L.esri.identifyFeatures || !lotesRegistradosAtivos) return;
-            L.esri.identifyFeatures({ url: IDE_LOTES_REGISTRADOS_URL })
-                .on(mapa).at(evento.latlng).layers('visible:' + IDE_LOTES_REGISTRADOS_LAYER_ID)
-                .run((erro, resposta) => {
-                    if (erro || !resposta || !resposta.features || !resposta.features.length) return;
-                    const props = resposta.features[0].properties || {};
-                    const linhas = Object.entries(props).filter(([k,v]) => v !== null && v !== '' && !/^shape/i.test(k)).slice(0, 12)
-                        .map(([k,v]) => `<div><b>${String(k).replace(/</g,'&lt;')}:</b> ${String(v).replace(/</g,'&lt;')}</div>`).join('');
-                    L.popup().setLatLng(evento.latlng).setContent(`<div class="text-xs max-h-56 overflow-auto"><b>Lote Registrado</b>${linhas}</div>`).openOn(mapa);
-                });
+            // A identificação passou a ocorrer diretamente pelo evento de clique do FeatureLayer.
+            return;
         }
 
         function extrairExifDaFoto(file) {
